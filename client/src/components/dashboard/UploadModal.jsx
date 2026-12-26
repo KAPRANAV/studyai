@@ -1,35 +1,49 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Upload, X, Loader2, CheckCircle } from 'lucide-react';
+import { Upload, X, Loader2, CheckCircle2 } from 'lucide-react';
 import { MAX_FILE_SIZE } from '@/lib/constants';
 import toast from 'react-hot-toast';
+
+const validateFile = (f) => {
+  const isPdf = f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf');
+  if (!isPdf) {
+    toast.error('Only PDF files are accepted');
+    return false;
+  }
+  if (f.size > MAX_FILE_SIZE) {
+    toast.error('File must be under 10 MB');
+    return false;
+  }
+  return true;
+};
 
 export default function UploadModal({ isOpen, onClose, onUpload }) {
   const [dragActive, setDragActive] = useState(false);
   const [file, setFile] = useState(null);
   const [uploading, setUploading] = useState(false);
 
+  const handleClose = useCallback((doc) => {
+    if (uploading) return;
+    setFile(null);
+    setDragActive(false);
+    onClose(doc);
+  }, [uploading, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') handleClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, handleClose]);
+
   const handleDrag = useCallback((e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (e.type === 'dragenter' || e.type === 'dragover') {
-      setDragActive(true);
-    } else if (e.type === 'dragleave') {
-      setDragActive(false);
-    }
+    if (e.type === 'dragenter' || e.type === 'dragover') setDragActive(true);
+    else if (e.type === 'dragleave') setDragActive(false);
   }, []);
-
-  const validateFile = (f) => {
-    if (f.type !== 'application/pdf') {
-      toast.error('Only PDF files are accepted');
-      return false;
-    }
-    if (f.size > MAX_FILE_SIZE) {
-      toast.error('File must be under 10MB');
-      return false;
-    }
-    return true;
-  };
 
   const handleDrop = useCallback((e) => {
     e.preventDefault();
@@ -52,140 +66,123 @@ export default function UploadModal({ isOpen, onClose, onUpload }) {
       setFile(null);
       onClose(doc);
     } catch {
-      // Error handled in hook
+      // Toast handled in hook
     } finally {
       setUploading(false);
     }
   };
 
-  if (!isOpen) return null;
-
   return (
     <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={() => !uploading && onClose()}
-        style={{
-          position: 'fixed',
-          inset: 0,
-          zIndex: 50,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: 'rgba(0,0,0,0.6)',
-          backdropFilter: 'blur(4px)',
-          padding: 16,
-        }}
-      >
+      {isOpen && (
         <motion.div
-          initial={{ scale: 0.95, opacity: 0, y: 10 }}
-          animate={{ scale: 1, opacity: 1, y: 0 }}
-          exit={{ scale: 0.95, opacity: 0, y: 10 }}
-          transition={{ duration: 0.2 }}
-          onClick={(e) => e.stopPropagation()}
-          className="glass-strong"
-          style={{ width: '100%', maxWidth: 520, borderRadius: 20, padding: 32 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.16 }}
+          onClick={() => handleClose()}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4"
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 28 }}>
-            <h2 style={{ fontSize: 20, fontFamily: 'var(--font-heading)', fontWeight: 700, color: 'var(--color-text)' }}>
-              Upload Document
-            </h2>
-            <button
-              onClick={() => !uploading && onClose()}
-              style={{
-                padding: 8,
-                borderRadius: 12,
-                background: 'none',
-                border: 'none',
-                color: 'var(--color-muted)',
-                cursor: 'pointer',
-              }}
-            >
-              <X style={{ width: 20, height: 20 }} />
-            </button>
-          </div>
-
-          <div
-            onDragEnter={handleDrag}
-            onDragLeave={handleDrag}
-            onDragOver={handleDrag}
-            onDrop={handleDrop}
-            style={{
-              position: 'relative',
-              border: `2px dashed ${dragActive ? 'rgba(126, 255, 245, 0.5)' : 'rgba(120, 160, 255, 0.15)'}`,
-              borderRadius: 16,
-              padding: 48,
-              textAlign: 'center',
-              transition: 'all 0.2s',
-              background: dragActive ? 'rgba(126, 255, 245, 0.05)' : 'transparent',
-            }}
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="upload-dialog-title"
+            initial={{ scale: 0.97, opacity: 0, y: 8 }}
+            animate={{ scale: 1, opacity: 1, y: 0 }}
+            exit={{ scale: 0.97, opacity: 0, y: 8 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[480px] rounded-2xl bg-surface border border-border-strong p-6 shadow-2xl"
           >
-            <input
-              type="file"
-              accept=".pdf"
-              onChange={handleFileChange}
-              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', opacity: 0, cursor: 'pointer' }}
-            />
-            {file ? (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
-                <CheckCircle style={{ width: 44, height: 44, color: '#34d399' }} />
-                <div>
-                  <p style={{ fontSize: 14, fontWeight: 500, color: 'var(--color-text)' }}>{file.name}</p>
-                  <p style={{ fontSize: 12, color: 'var(--color-muted)', marginTop: 6 }}>
-                    {(file.size / 1024 / 1024).toFixed(2)} MB
-                  </p>
-                </div>
+            <div className="flex items-center justify-between mb-5">
+              <div>
+                <h2 id="upload-dialog-title" className="text-lg font-semibold text-ink">
+                  Upload PDF
+                </h2>
+                <p className="text-xs text-ink-muted mt-0.5">Maximum file size 10 MB, text-selectable PDFs work best.</p>
               </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
-                <Upload style={{ width: 44, height: 44, color: dragActive ? '#7efff5' : 'var(--color-muted)' }} />
-                <div>
-                  <p style={{ fontSize: 14, color: 'var(--color-text)' }}>Drag & drop your PDF here</p>
-                  <p style={{ fontSize: 12, color: 'var(--color-muted)', marginTop: 6 }}>or click to browse (max 10MB)</p>
-                </div>
-              </div>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={() => handleClose()}
+                disabled={uploading}
+                aria-label="Close modal"
+                className="p-2 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-hover transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, marginTop: 28 }}>
-            <button
-              onClick={() => !uploading && onClose()}
-              disabled={uploading}
-              style={{
-                padding: '10px 20px',
-                fontSize: 14,
-                color: 'var(--color-text-secondary)',
-                background: 'none',
-                border: 'none',
-                borderRadius: 12,
-                cursor: 'pointer',
-              }}
+            <div
+              onDragEnter={handleDrag}
+              onDragLeave={handleDrag}
+              onDragOver={handleDrag}
+              onDrop={handleDrop}
+              className={`relative rounded-xl border border-dashed p-10 text-center transition-colors ${
+                dragActive
+                  ? 'border-accent bg-accent-soft'
+                  : 'border-border-strong bg-surface-inset hover:border-ink-muted'
+              }`}
             >
-              Cancel
-            </button>
-            <motion.button
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-              onClick={handleUpload}
-              disabled={!file || uploading}
-              className="btn-primary"
-              style={{ width: 'auto', padding: '10px 24px' }}
-            >
-              {uploading ? (
-                <>
-                  <Loader2 style={{ width: 16, height: 16 }} className="animate-spin" /> Analyzing...
-                </>
+              <input
+                type="file"
+                accept=".pdf,application/pdf"
+                aria-label="Choose PDF file"
+                disabled={uploading}
+                onChange={handleFileChange}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              />
+              {file ? (
+                <div className="flex flex-col items-center gap-3">
+                  <CheckCircle2 className="w-8 h-8 text-success" />
+                  <div>
+                    <p className="text-sm font-medium text-ink break-all">{file.name}</p>
+                    <p className="text-xs font-mono text-ink-muted mt-1">
+                      {(file.size / 1024 / 1024).toFixed(2)} MB
+                    </p>
+                  </div>
+                </div>
               ) : (
-                <>
-                  <Upload style={{ width: 16, height: 16 }} /> Upload & Analyze
-                </>
+                <div className="flex flex-col items-center gap-3">
+                  <Upload className={`w-8 h-8 ${dragActive ? 'text-accent' : 'text-ink-muted'}`} />
+                  <div>
+                    <p className="text-sm font-medium text-ink">Drop your PDF here</p>
+                    <p className="text-xs text-ink-muted mt-1">or click to browse your device</p>
+                  </div>
+                </div>
               )}
-            </motion.button>
-          </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 mt-6">
+              <button
+                type="button"
+                onClick={() => handleClose()}
+                disabled={uploading}
+                className="btn-ghost"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleUpload}
+                disabled={!file || uploading}
+                className="btn-accent"
+              >
+                {uploading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Processing...
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-4 h-4" />
+                    Upload & open
+                  </>
+                )}
+              </button>
+            </div>
+          </motion.div>
         </motion.div>
-      </motion.div>
+      )}
     </AnimatePresence>
   );
 }

@@ -23,4 +23,6 @@ const flashcardSetSchema = new mongoose.Schema({
   },
 }, { timestamps: true });
 
+flashcardSetSchema.index({ userId: 1, documentId: 1 }, { unique: true });
+
 module.exports = mongoose.model('FlashcardSet', flashcardSetSchema);

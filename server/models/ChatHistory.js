@@ -28,4 +28,6 @@ const chatHistorySchema = new mongoose.Schema({
   ],
 }, { timestamps: true });
 
+chatHistorySchema.index({ userId: 1, documentId: 1 }, { unique: true });
+
 module.exports = mongoose.model('ChatHistory', chatHistorySchema);

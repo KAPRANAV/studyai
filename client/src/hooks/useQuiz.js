@@ -12,9 +12,9 @@ export function useQuiz() {
       const res = await api.post('/quiz/submit', { quizId, answers });
       toast.success(`Score: ${res.data.result.percentage}%`);
       return res.data.result;
-    } catch (error) {
+    } catch {
       toast.error('Failed to submit quiz');
-      throw error;
+      throw new Error('Failed to submit quiz');
     } finally {
       setSubmitting(false);
     }
@@ -25,7 +25,7 @@ export function useQuiz() {
       const res = await api.get(`/quiz/history/${docId}`);
       setHistory(res.data);
       return res.data;
-    } catch (error) {
+    } catch {
       return null;
     }
   }, []);

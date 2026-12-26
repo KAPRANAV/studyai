@@ -1,187 +1,201 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { useAI } from '@/hooks/useAI';
 import { Sparkles, ChevronLeft, ChevronRight, Shuffle, RotateCcw, Loader2, Layers } from 'lucide-react';
+import { useAI } from '@/hooks/useAI';
 
 export default function FlashcardsTab({ documentId, cards, onCardsUpdate }) {
   const { generateFlashcards, loading } = useAI();
   const actualCards = cards || [];
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isFlipped, setIsFlipped] = useState(false);
+  const timerRef = useRef(null);
 
-  // Reset position when cards change
-  useEffect(() => {
-    setCurrentIndex(0);
-    setIsFlipped(false);
-  }, [cards]);
+  useEffect(() => () => clearTimeout(timerRef.current), []);
 
   const handleGenerate = async () => {
     try {
       const result = await generateFlashcards(documentId);
+      setCurrentIndex(0);
+      setIsFlipped(false);
       onCardsUpdate(result);
     } catch {
-      // handled in hook
+      // Toast handled in hook
     }
   };
 
+  const changeCard = useCallback((nextIdx) => {
+    setIsFlipped(false);
+    clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setCurrentIndex(nextIdx), 120);
+  }, []);
+
   const nextCard = useCallback(() => {
-    if (currentIndex < actualCards.length - 1) {
-      setIsFlipped(false);
-      setTimeout(() => setCurrentIndex(prev => prev + 1), 150);
-    }
-  }, [currentIndex, actualCards.length]);
+    if (currentIndex < actualCards.length - 1) changeCard(currentIndex + 1);
+  }, [currentIndex, actualCards.length, changeCard]);
 
   const prevCard = useCallback(() => {
-    if (currentIndex > 0) {
-      setIsFlipped(false);
-      setTimeout(() => setCurrentIndex(prev => prev - 1), 150);
-    }
-  }, [currentIndex]);
+    if (currentIndex > 0) changeCard(currentIndex - 1);
+  }, [currentIndex, changeCard]);
 
   const shuffleCards = () => {
-    const shuffled = [...actualCards].sort(() => Math.random() - 0.5);
+    const shuffled = [...actualCards];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
     setCurrentIndex(0);
     setIsFlipped(false);
     onCardsUpdate(shuffled);
   };
 
   useEffect(() => {
+    if (actualCards.length === 0) return;
     const handleKey = (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       if (e.key === 'ArrowRight') nextCard();
       else if (e.key === 'ArrowLeft') prevCard();
       else if (e.key === ' ') {
         e.preventDefault();
-        setIsFlipped(prev => !prev);
+        setIsFlipped((prev) => !prev);
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [nextCard, prevCard]);
+  }, [actualCards.length, nextCard, prevCard]);
 
   if (loading) {
     return (
-      <div style={{ maxWidth: 700, margin: '0 auto', padding: '32px 24px', display: 'flex', flexDirection: 'column', gap: 20 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#7efff5' }}>
-          <Loader2 style={{ width: 20, height: 20 }} className="animate-spin" />
-          <span style={{ fontSize: 14, fontWeight: 500 }}>Creating flashcards...</span>
+      <div className="max-w-[640px] mx-auto px-5 py-10 space-y-5">
+        <div className="flex items-center gap-2.5 text-sm text-accent font-medium">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          Creating flashcards...
         </div>
-        <div className="skeleton" style={{ height: 240, width: '100%', borderRadius: 16 }} />
+        <div className="skeleton h-[280px] w-full rounded-2xl" />
       </div>
     );
   }
 
   if (actualCards.length === 0) {
     return (
-      <div style={{
-        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-        minHeight: 400, padding: '48px 32px', textAlign: 'center',
-      }}>
-        <Layers style={{ width: 48, height: 48, color: '#fb7185', marginBottom: 20 }} />
-        <h3 style={{ fontSize: 18, fontFamily: 'var(--font-heading)', fontWeight: 700, color: 'var(--color-text)', marginBottom: 8 }}>
-          Flashcards
-        </h3>
-        <p style={{ fontSize: 14, color: 'var(--color-text-secondary)', marginBottom: 28, lineHeight: 1.6 }}>
-          AI will create flashcards from your document
+      <div className="flex flex-col items-center justify-center min-h-[420px] px-6 py-12 text-center">
+        <div className="w-12 h-12 rounded-xl bg-accent-soft border border-accent-border/60 flex items-center justify-center mb-5">
+          <Layers className="w-5 h-5 text-accent" />
+        </div>
+        <h2 className="font-display text-2xl font-medium text-ink mb-2">Flashcards</h2>
+        <p className="text-sm text-ink-secondary max-w-sm mb-7">
+          Drill key concepts and definitions with flippable study cards generated from your PDF.
         </p>
-        <motion.button
-          whileHover={{ scale: 1.03 }}
-          whileTap={{ scale: 0.97 }}
-          onClick={handleGenerate}
-          style={{
-            padding: '12px 24px', background: 'rgba(251, 113, 133, 0.1)',
-            border: '1px solid rgba(251, 113, 133, 0.2)', borderRadius: 12,
-            color: '#fb7185', fontSize: 14, fontWeight: 500, cursor: 'pointer',
-            display: 'flex', alignItems: 'center', gap: 10,
-          }}
-        >
-          <Sparkles style={{ width: 16, height: 16 }} /> Generate Flashcards
-        </motion.button>
+        <button type="button" onClick={handleGenerate} className="btn-accent">
+          <Sparkles className="w-4 h-4" />
+          Generate flashcards
+        </button>
       </div>
     );
   }
 
-  const card = actualCards[currentIndex];
+  const card = actualCards[Math.min(currentIndex, actualCards.length - 1)];
+  const progressPct = ((currentIndex + 1) / actualCards.length) * 100;
 
   return (
-    <div style={{ maxWidth: 700, margin: '0 auto', padding: '32px 24px', display: 'flex', flexDirection: 'column', minHeight: 500 }}>
-      {/* Progress header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-        <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--color-muted)' }}>
+    <div className="max-w-[640px] mx-auto px-5 sm:px-6 py-10 flex flex-col min-h-[520px]">
+      <div className="flex items-center justify-between mb-3">
+        <span className="font-mono text-xs text-ink-muted">
           {currentIndex + 1} / {actualCards.length}
         </span>
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button onClick={shuffleCards} title="Shuffle"
-            style={{ padding: 8, borderRadius: 12, color: 'var(--color-muted)', background: 'none', border: 'none', cursor: 'pointer' }}>
-            <Shuffle style={{ width: 16, height: 16 }} />
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={shuffleCards}
+            aria-label="Shuffle flashcards"
+            title="Shuffle"
+            className="p-2 rounded-lg text-ink-secondary hover:text-ink hover:bg-surface transition-colors cursor-pointer"
+          >
+            <Shuffle className="w-4 h-4" />
           </button>
-          <button onClick={handleGenerate} title="Regenerate"
-            style={{ padding: 8, borderRadius: 12, color: 'var(--color-muted)', background: 'none', border: 'none', cursor: 'pointer' }}>
-            <RotateCcw style={{ width: 16, height: 16 }} />
+          <button
+            type="button"
+            onClick={handleGenerate}
+            aria-label="Regenerate flashcards"
+            title="Regenerate"
+            className="p-2 rounded-lg text-ink-secondary hover:text-accent hover:bg-surface transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Progress bar */}
-      <div style={{ height: 4, background: 'rgba(12, 18, 32, 0.8)', borderRadius: 4, marginBottom: 32, overflow: 'hidden' }}>
+      <div className="h-1 bg-surface rounded-full overflow-hidden mb-10">
         <motion.div
-          style={{ height: '100%', background: 'linear-gradient(to right, #7efff5, #a78bfa)', borderRadius: 4 }}
-          animate={{ width: `${((currentIndex + 1) / actualCards.length) * 100}%` }}
-          transition={{ duration: 0.3 }}
+          className="h-full bg-accent rounded-full"
+          animate={{ width: `${progressPct}%` }}
+          transition={{ duration: 0.25, ease: 'easeOut' }}
         />
       </div>
 
-      {/* Card */}
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div
-          style={{ width: '100%', maxWidth: 500, cursor: 'pointer', perspective: 1000 }}
-          onClick={() => setIsFlipped(prev => !prev)}
+      <div className="flex-1 flex items-center justify-center">
+        <button
+          type="button"
+          onClick={() => setIsFlipped((prev) => !prev)}
+          aria-label={isFlipped ? 'Show question' : 'Show answer'}
+          className="w-full max-w-[540px] h-[280px] cursor-pointer bg-transparent border-none p-0 text-center"
+          style={{ perspective: 1200 }}
         >
           <motion.div
             animate={{ rotateY: isFlipped ? 180 : 0 }}
-            transition={{ duration: 0.5, type: 'spring', stiffness: 200, damping: 25 }}
-            style={{ transformStyle: 'preserve-3d', position: 'relative', height: 260 }}
+            transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+            className="relative w-full h-full"
+            style={{ transformStyle: 'preserve-3d' }}
           >
-            <div style={{
-              position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
-              padding: 32, borderRadius: 16, background: 'rgba(12, 18, 32, 0.8)',
-              border: '1px solid rgba(120, 160, 255, 0.12)', textAlign: 'center', backfaceVisibility: 'hidden',
-            }}>
-              <div>
-                <p style={{ fontSize: 11, fontFamily: 'var(--font-mono)', color: '#7efff5', marginBottom: 14, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Question</p>
-                <p style={{ fontSize: 16, color: 'var(--color-text)', lineHeight: 1.7 }}>{card.front}</p>
-              </div>
+            <div
+              className="surface-card absolute inset-0 flex flex-col items-center justify-center p-8 sm:p-10"
+              style={{ backfaceVisibility: 'hidden' }}
+            >
+              <span className="font-mono text-[11px] uppercase tracking-widest text-ink-muted mb-4">
+                Prompt
+              </span>
+              <p className="font-display text-2xl sm:text-[26px] font-medium text-ink leading-snug">
+                {card.front}
+              </p>
             </div>
-            <div style={{
-              position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
-              padding: 32, borderRadius: 16,
-              background: 'linear-gradient(135deg, rgba(126, 255, 245, 0.05), rgba(167, 139, 250, 0.05))',
-              border: '1px solid rgba(126, 255, 245, 0.2)', textAlign: 'center',
-              backfaceVisibility: 'hidden', transform: 'rotateY(180deg)',
-            }}>
-              <div>
-                <p style={{ fontSize: 11, fontFamily: 'var(--font-mono)', color: '#a78bfa', marginBottom: 14, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Answer</p>
-                <p style={{ fontSize: 16, color: 'var(--color-text)', lineHeight: 1.7 }}>{card.back}</p>
-              </div>
+
+            <div
+              className="absolute inset-0 flex flex-col items-center justify-center p-8 sm:p-10 rounded-[14px] bg-surface border border-accent-border"
+              style={{ backfaceVisibility: 'hidden', transform: 'rotateY(180deg)' }}
+            >
+              <span className="font-mono text-[11px] uppercase tracking-widest text-accent mb-4">
+                Answer
+              </span>
+              <p className="text-[15px] sm:text-base text-ink leading-relaxed">
+                {card.back}
+              </p>
             </div>
           </motion.div>
-        </div>
+        </button>
       </div>
 
-      {/* Navigation */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 20, marginTop: 32 }}>
-        <motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={prevCard} disabled={currentIndex === 0}
-          style={{ padding: 12, borderRadius: 12, background: 'rgba(12, 18, 32, 0.8)', border: '1px solid rgba(120, 160, 255, 0.12)',
-            color: 'var(--color-text)', cursor: currentIndex === 0 ? 'default' : 'pointer', opacity: currentIndex === 0 ? 0.3 : 1 }}>
-          <ChevronLeft style={{ width: 20, height: 20 }} />
-        </motion.button>
-        <span style={{ fontSize: 12, color: 'var(--color-muted)', fontFamily: 'var(--font-mono)' }}>
+      <div className="flex items-center justify-center gap-5 mt-10">
+        <button
+          type="button"
+          onClick={prevCard}
+          disabled={currentIndex === 0}
+          aria-label="Previous card"
+          className="btn-ghost p-2.5"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <span className="font-mono text-xs text-ink-muted">
           Space to flip &middot; Arrows to navigate
         </span>
-        <motion.button whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={nextCard} disabled={currentIndex === actualCards.length - 1}
-          style={{ padding: 12, borderRadius: 12, background: 'rgba(12, 18, 32, 0.8)', border: '1px solid rgba(120, 160, 255, 0.12)',
-            color: 'var(--color-text)', cursor: currentIndex === actualCards.length - 1 ? 'default' : 'pointer', opacity: currentIndex === actualCards.length - 1 ? 0.3 : 1 }}>
-          <ChevronRight style={{ width: 20, height: 20 }} />
-        </motion.button>
+        <button
+          type="button"
+          onClick={nextCard}
+          disabled={currentIndex === actualCards.length - 1}
+          aria-label="Next card"
+          className="btn-ghost p-2.5"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
       </div>
     </div>
   );

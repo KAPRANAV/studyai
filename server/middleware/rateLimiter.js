@@ -1,19 +1,29 @@
 const rateLimit = require('express-rate-limit');
 
-const rateLimiter = rateLimit({
-  windowMs: 60 * 1000, // 1 minute
-  max: 10,
-  keyGenerator: (req) => {
-    return req.user?.id || req.ip;
-  },
-  handler: (req, res) => {
-    res.status(429).json({
-      success: false,
-      message: 'Too many requests. Please try again after a minute.',
-    });
-  },
-  standardHeaders: true,
-  legacyHeaders: false,
-});
+const createLimiter = (max, message) =>
+  rateLimit({
+    windowMs: 60 * 1000,
+    max,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (req, res) => {
+      res.status(429).json({
+        success: false,
+        message,
+      });
+    },
+  });
 
-module.exports = rateLimiter;
+const aiRateLimiter = createLimiter(
+  15,
+  'Too many AI requests. Please wait a minute and try again.'
+);
+
+const authRateLimiter = createLimiter(
+  15,
+  'Too many authentication attempts. Please wait a minute and try again.'
+);
+
+module.exports = aiRateLimiter;
+module.exports.aiRateLimiter = aiRateLimiter;
+module.exports.authRateLimiter = authRateLimiter;

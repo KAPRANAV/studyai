@@ -8,11 +8,10 @@ export function useAI() {
   const generateNotes = useCallback(async (docId) => {
     setLoading(true);
     try {
-      const res = await api.post(`/ai/notes/${docId}`);
+      const res = await api.post(`/ai/notes/${docId}`, null, { timeout: 60000 });
       return res.data.smartNote || res.data.notes;
     } catch (error) {
-      const msg = error.response?.data?.message || 'Failed to generate notes';
-      toast.error(msg);
+      toast.error(error.response?.data?.message || 'Failed to generate notes');
       throw error;
     } finally {
       setLoading(false);
@@ -22,11 +21,10 @@ export function useAI() {
   const generateQuiz = useCallback(async (docId, numQuestions = 10) => {
     setLoading(true);
     try {
-      const res = await api.post(`/ai/quiz/${docId}`, { numQuestions });
+      const res = await api.post(`/ai/quiz/${docId}`, { numQuestions }, { timeout: 60000 });
       return res.data.quiz;
     } catch (error) {
-      const msg = error.response?.data?.message || 'Failed to generate quiz';
-      toast.error(msg);
+      toast.error(error.response?.data?.message || 'Failed to generate quiz');
       throw error;
     } finally {
       setLoading(false);
@@ -35,11 +33,10 @@ export function useAI() {
 
   const chat = useCallback(async (docId, message) => {
     try {
-      const res = await api.post(`/ai/chat/${docId}`, { message });
+      const res = await api.post(`/ai/chat/${docId}`, { message }, { timeout: 60000 });
       return res.data;
     } catch (error) {
-      const msg = error.response?.data?.message || 'Failed to get response';
-      toast.error(msg);
+      toast.error(error.response?.data?.message || 'Failed to get response');
       throw error;
     }
   }, []);
@@ -47,30 +44,15 @@ export function useAI() {
   const generateFlashcards = useCallback(async (docId) => {
     setLoading(true);
     try {
-      const res = await api.post(`/ai/flashcards/${docId}`);
+      const res = await api.post(`/ai/flashcards/${docId}`, null, { timeout: 60000 });
       return res.data.flashcards;
     } catch (error) {
-      const msg = error.response?.data?.message || 'Failed to generate flashcards';
-      toast.error(msg);
+      toast.error(error.response?.data?.message || 'Failed to generate flashcards');
       throw error;
     } finally {
       setLoading(false);
     }
   }, []);
 
-  const generateSummary = useCallback(async (docId) => {
-    setLoading(true);
-    try {
-      const res = await api.post(`/ai/summarize/${docId}`);
-      return res.data.summary;
-    } catch (error) {
-      const msg = error.response?.data?.message || 'Failed to generate summary';
-      toast.error(msg);
-      throw error;
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  return { loading, generateNotes, generateQuiz, chat, generateFlashcards, generateSummary };
+  return { loading, generateNotes, generateQuiz, chat, generateFlashcards };
 }

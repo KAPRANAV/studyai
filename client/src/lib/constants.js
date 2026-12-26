@@ -1,5 +1,3 @@
-export const APP_NAME = 'StudyAI';
-
 export const STUDY_TABS = {
   DOCUMENT: 'document',
   NOTES: 'notes',
@@ -10,7 +8,3 @@ export const STUDY_TABS = {
 };
 
 export const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
-
-export const ACCEPTED_FILE_TYPES = {
-  'application/pdf': ['.pdf'],
-};

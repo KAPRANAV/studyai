@@ -1,13 +1,15 @@
 import { useState, useRef, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { Send, Bot, User, Loader2, MessageSquare } from 'lucide-react';
 import { useAI } from '@/hooks/useAI';
-import { Send, Bot, User, Loader2, MessageSquare, Sparkles } from 'lucide-react';
 
 const suggestedQuestions = [
   'Summarize the key concepts',
   'What are the main takeaways?',
-  'Explain the most important topic',
+  'Explain the hardest section simply',
 ];
+
+const MAX_LENGTH = 2000;
 
 export default function AiTutorTab({ documentId, messages, onMessagesUpdate }) {
   const { chat } = useAI();
@@ -19,13 +21,13 @@ export default function AiTutorTab({ documentId, messages, onMessagesUpdate }) {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, loading]);
 
   const sendMessage = async (text) => {
-    const msg = text || input.trim();
+    const msg = (text ?? input).trim();
     if (!msg || loading) return;
 
-    const userMsg = { role: 'user', content: msg };
+    const userMsg = { role: 'user', content: msg, id: `u-${Date.now()}` };
     const updated = [...messages, userMsg];
     onMessagesUpdate(updated);
     setInput('');
@@ -33,13 +35,13 @@ export default function AiTutorTab({ documentId, messages, onMessagesUpdate }) {
 
     try {
       const res = await chat(documentId, msg);
-      const assistantMsg = { role: 'assistant', content: res.message || res.response };
-      onMessagesUpdate([...updated, assistantMsg]);
+      onMessagesUpdate([
+        ...updated,
+        { role: 'assistant', content: res.response || res.message, id: `a-${Date.now()}` },
+      ]);
     } catch {
-      onMessagesUpdate([...updated, {
-        role: 'assistant',
-        content: 'Sorry, I encountered an error. Please try again.',
-      }]);
+      onMessagesUpdate(messages);
+      setInput(msg);
     } finally {
       setLoading(false);
     }
@@ -52,213 +54,107 @@ export default function AiTutorTab({ documentId, messages, onMessagesUpdate }) {
     }
   };
 
-  const inputStyle = {
-    flex: 1,
-    padding: '12px 16px',
-    background: 'rgba(4, 6, 15, 0.6)',
-    border: '1px solid rgba(120, 160, 255, 0.15)',
-    borderRadius: 12,
-    fontSize: 14,
-    color: 'var(--color-text)',
-    outline: 'none',
-    fontFamily: 'var(--font-body)',
-  };
-
-  const sendBtnStyle = {
-    padding: 12,
-    background: 'rgba(126, 255, 245, 0.1)',
-    border: '1px solid rgba(126, 255, 245, 0.2)',
-    borderRadius: 12,
-    color: '#7efff5',
-    cursor: 'pointer',
-  };
+  const inputBar = (
+    <div className="p-4 sm:px-6 border-t border-border bg-bg shrink-0">
+      <div className="max-w-[720px] mx-auto flex items-center gap-2.5">
+        <input
+          type="text"
+          value={input}
+          maxLength={MAX_LENGTH}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder="Ask a question about this document..."
+          disabled={loading}
+          aria-label="Ask a question about this document"
+          className="form-input pl-4"
+        />
+        <button
+          type="button"
+          onClick={() => sendMessage()}
+          disabled={!input.trim() || loading}
+          aria-label="Send message"
+          className="btn-accent px-3.5 py-2.5 shrink-0"
+        >
+          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+        </button>
+      </div>
+    </div>
+  );
 
   if (messages.length === 0 && !loading) {
     return (
-      <div style={{ maxWidth: 700, margin: '0 auto', display: 'flex', flexDirection: 'column', height: '100%' }}>
-        <div style={{
-          flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-          padding: '48px 32px', textAlign: 'center',
-        }}>
-          <MessageSquare style={{ width: 48, height: 48, color: '#7efff5', marginBottom: 20 }} />
-          <h3 style={{ fontSize: 18, fontFamily: 'var(--font-heading)', fontWeight: 700, color: 'var(--color-text)', marginBottom: 8 }}>
-            AI Tutor
-          </h3>
-          <p style={{ fontSize: 14, color: 'var(--color-text-secondary)', marginBottom: 28, lineHeight: 1.6 }}>
-            Ask questions about your document
+      <div className="h-full flex flex-col">
+        <div className="flex-1 flex flex-col items-center justify-center px-6 py-12 text-center">
+          <div className="w-12 h-12 rounded-xl bg-accent-soft border border-accent-border/60 flex items-center justify-center mb-5">
+            <MessageSquare className="w-5 h-5 text-accent" />
+          </div>
+          <h2 className="font-display text-2xl font-medium text-ink mb-2">AI tutor</h2>
+          <p className="text-sm text-ink-secondary max-w-sm mb-7">
+            Ask targeted questions grounded directly in your uploaded document.
           </p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center' }}>
-            {suggestedQuestions.map((q, i) => (
-              <motion.button
-                key={i}
-                whileHover={{ scale: 1.03 }}
-                whileTap={{ scale: 0.97 }}
+          <div className="flex flex-wrap gap-2 justify-center max-w-lg">
+            {suggestedQuestions.map((q) => (
+              <button
+                key={q}
+                type="button"
                 onClick={() => sendMessage(q)}
-                style={{
-                  padding: '10px 16px',
-                  fontSize: 12,
-                  background: 'rgba(12, 18, 32, 0.8)',
-                  border: '1px solid rgba(120, 160, 255, 0.12)',
-                  borderRadius: 12,
-                  color: 'var(--color-text-secondary)',
-                  cursor: 'pointer',
-                }}
+                className="px-3.5 py-2 text-xs font-medium text-ink-secondary bg-surface border border-border rounded-lg hover:bg-surface-hover hover:text-ink hover:border-border-strong transition-colors cursor-pointer"
               >
-                <Sparkles style={{ width: 12, height: 12, display: 'inline', marginRight: 6 }} />{q}
-              </motion.button>
+                {q}
+              </button>
             ))}
           </div>
         </div>
-
-        {/* Input */}
-        <div style={{ padding: 20, borderTop: '1px solid rgba(120, 160, 255, 0.12)' }}>
-          <div style={{ display: 'flex', gap: 12 }}>
-            <input
-              type="text"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder="Ask about your document..."
-              style={inputStyle}
-            />
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={() => sendMessage()}
-              disabled={!input.trim()}
-              style={{ ...sendBtnStyle, opacity: !input.trim() ? 0.3 : 1 }}
-            >
-              <Send style={{ width: 16, height: 16 }} />
-            </motion.button>
-          </div>
-        </div>
+        {inputBar}
       </div>
     );
   }
 
   return (
-    <div style={{ maxWidth: 700, margin: '0 auto', display: 'flex', flexDirection: 'column', height: '100%' }}>
-      {/* Badge */}
-      <div style={{
-        padding: '12px 20px',
-        borderBottom: '1px solid rgba(120, 160, 255, 0.12)',
-        display: 'flex',
-        alignItems: 'center',
-        gap: 10,
-      }}>
-        <Bot style={{ width: 16, height: 16, color: '#7efff5' }} />
-        <span style={{ fontSize: 12, color: 'var(--color-text-secondary)' }}>Answers based on your document</span>
-      </div>
+    <div className="h-full flex flex-col">
+      <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 sm:px-6 py-6">
+        <div className="max-w-[720px] mx-auto space-y-5">
+          {messages.map((msg, i) => {
+            const isUser = msg.role === 'user';
+            return (
+              <motion.div
+                key={msg._id || msg.id || i}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.16 }}
+                className={`flex gap-3 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}
+              >
+                <span className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
+                  isUser ? 'bg-surface-hover text-ink-secondary' : 'bg-accent-soft text-accent'
+                }`}>
+                  {isUser ? <User className="w-3.5 h-3.5" /> : <Bot className="w-3.5 h-3.5" />}
+                </span>
+                <div className={`max-w-[82%] px-4 py-3 rounded-2xl text-sm leading-[1.65] whitespace-pre-wrap ${
+                  isUser
+                    ? 'bg-surface-hover text-ink rounded-tr-sm'
+                    : 'bg-surface border border-border text-ink-secondary rounded-tl-sm'
+                }`}>
+                  {msg.content}
+                </div>
+              </motion.div>
+            );
+          })}
 
-      {/* Messages */}
-      <div ref={scrollRef} style={{ flex: 1, overflowY: 'auto', padding: 20, display: 'flex', flexDirection: 'column', gap: 20 }}>
-        {messages.map((msg, i) => (
-          <motion.div
-            key={i}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            style={{
-              display: 'flex',
-              gap: 12,
-              flexDirection: msg.role === 'user' ? 'row-reverse' : 'row',
-            }}
-          >
-            <div style={{
-              width: 32, height: 32, borderRadius: '50%',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              flexShrink: 0,
-              background: msg.role === 'user' ? 'rgba(167, 139, 250, 0.15)' : 'rgba(126, 255, 245, 0.15)',
-            }}>
-              {msg.role === 'user'
-                ? <User style={{ width: 14, height: 14, color: '#a78bfa' }} />
-                : <Bot style={{ width: 14, height: 14, color: '#7efff5' }} />
-              }
+          {loading && (
+            <div className="flex gap-3">
+              <span className="w-7 h-7 rounded-full bg-accent-soft text-accent flex items-center justify-center shrink-0">
+                <Bot className="w-3.5 h-3.5" />
+              </span>
+              <div className="surface-card px-4 py-3.5 space-y-2 w-56">
+                <div className="skeleton h-3 w-full" />
+                <div className="skeleton h-3 w-4/5" />
+              </div>
             </div>
-            <div style={{
-              maxWidth: '80%',
-              padding: '12px 16px',
-              borderRadius: 16,
-              fontSize: 14,
-              lineHeight: 1.6,
-              ...(msg.role === 'user'
-                ? {
-                    background: 'rgba(167, 139, 250, 0.1)',
-                    border: '1px solid rgba(167, 139, 250, 0.15)',
-                    color: 'var(--color-text)',
-                    borderBottomRightRadius: 6,
-                  }
-                : {
-                    background: 'rgba(12, 18, 32, 0.8)',
-                    border: '1px solid rgba(120, 160, 255, 0.12)',
-                    color: 'var(--color-text-secondary)',
-                    borderBottomLeftRadius: 6,
-                  }
-              ),
-            }}>
-              {msg.content}
-            </div>
-          </motion.div>
-        ))}
-
-        {loading && (
-          <div style={{ display: 'flex', gap: 12, padding: 16 }}>
-            <div className="skeleton" style={{ height: 32, width: 32, borderRadius: '50%', flexShrink: 0 }} />
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div className="skeleton" style={{ height: 12, width: '100%', borderRadius: 6 }} />
-              <div className="skeleton" style={{ height: 12, width: '80%', borderRadius: 6 }} />
-              <div className="skeleton" style={{ height: 12, width: '60%', borderRadius: 6 }} />
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Suggestions */}
-      {messages.length > 0 && messages.length < 6 && !loading && (
-        <div style={{ padding: '0 20px 10px', display: 'flex', gap: 8, overflowX: 'auto' }}>
-          {suggestedQuestions.slice(0, 2).map((q, i) => (
-            <button
-              key={i}
-              onClick={() => sendMessage(q)}
-              style={{
-                padding: '8px 14px',
-                fontSize: 12,
-                background: 'rgba(12, 18, 32, 0.8)',
-                border: '1px solid rgba(120, 160, 255, 0.12)',
-                borderRadius: 12,
-                color: 'var(--color-muted)',
-                whiteSpace: 'nowrap',
-                cursor: 'pointer',
-              }}
-            >
-              {q}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Input */}
-      <div style={{ padding: 20, borderTop: '1px solid rgba(120, 160, 255, 0.12)' }}>
-        <div style={{ display: 'flex', gap: 12 }}>
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Ask about your document..."
-            disabled={loading}
-            style={{ ...inputStyle, opacity: loading ? 0.5 : 1 }}
-          />
-          <motion.button
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            onClick={() => sendMessage()}
-            disabled={!input.trim() || loading}
-            style={{ ...sendBtnStyle, opacity: (!input.trim() || loading) ? 0.3 : 1 }}
-          >
-            {loading ? <Loader2 style={{ width: 16, height: 16 }} className="animate-spin" /> : <Send style={{ width: 16, height: 16 }} />}
-          </motion.button>
+          )}
         </div>
       </div>
+
+      {inputBar}
     </div>
   );
 }

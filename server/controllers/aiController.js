@@ -1,4 +1,4 @@
-const groq = require('../config/groq');
+const { groq, GROQ_MODEL } = require('../config/groq');
 const Document = require('../models/Document');
 const SmartNote = require('../models/SmartNote');
 const Quiz = require('../models/Quiz');
@@ -13,142 +13,125 @@ const {
   generateSummaryPrompt,
 } = require('../utils/prompts');
 
-/**
- * Fetch a document and verify ownership.
- * @param {string} docId - Document ID.
- * @param {string} userId - User ID.
- * @returns {Object|null} The document or null.
- */
+const MAX_CHAT_MESSAGE_LENGTH = 2000;
+const MAX_STORED_CHAT_MESSAGES = 100;
+
 const fetchDocument = async (docId, userId) => {
-  if (!validateObjectId(docId)) {
-    return null;
-  }
-  return await Document.findOne({ _id: docId, userId });
+  if (!validateObjectId(docId)) return null;
+  return Document.findOne({ _id: docId, userId });
 };
 
-/**
- * @desc    Generate smart notes from a document using AI
- * @route   POST /api/ai/notes/:docId
- * @access  Private
- */
-const generateNotes = async (req, res) => {
+const callGroq = async (messages, { temperature = 0.7, maxTokens = 4096 } = {}) => {
+  if (!groq) {
+    const err = new Error('AI service is not configured. Please set GROQ_API_KEY.');
+    err.statusCode = 503;
+    throw err;
+  }
+
+  const completion = await groq.chat.completions.create({
+    messages,
+    model: GROQ_MODEL,
+    temperature,
+    max_tokens: maxTokens,
+  });
+
+  const text = completion.choices[0]?.message?.content;
+  if (!text) {
+    const err = new Error('AI did not return a valid response. Please try again.');
+    err.statusCode = 502;
+    throw err;
+  }
+  return text;
+};
+
+const ensureValidDocId = (req, res) => {
+  if (!validateObjectId(req.params.docId)) {
+    res.status(400).json({ success: false, message: 'Invalid document ID.' });
+    return false;
+  }
+  return true;
+};
+
+const generateNotes = async (req, res, next) => {
   try {
     const { docId } = req.params;
-
     const document = await fetchDocument(docId, req.user.id);
     if (!document) {
-      return res.status(404).json({
-        success: false,
-        message: 'Document not found.',
-      });
+      return res.status(404).json({ success: false, message: 'Document not found.' });
     }
 
-    const messages = generateNotesPrompt(document.content);
-
-    const completion = await groq.chat.completions.create({
-      messages,
-      model: 'llama-3.1-8b-instant',
-      temperature: 0.7,
-      max_tokens: 4096,
-    });
-
-    const responseText = completion.choices[0]?.message?.content;
-    if (!responseText) {
-      return res.status(502).json({
-        success: false,
-        message: 'AI did not return a valid response. Please try again.',
-      });
-    }
-
+    const responseText = await callGroq(generateNotesPrompt(document.content), { temperature: 0.5 });
     const parsed = parseAIJson(responseText);
-    if (!parsed || !parsed.tldr || !parsed.sections) {
+    if (!parsed || !parsed.tldr || !Array.isArray(parsed.sections)) {
       return res.status(502).json({
         success: false,
         message: 'Failed to parse AI response into structured notes. Please try again.',
       });
     }
 
-    // Save or update the smart note
     const smartNote = await SmartNote.findOneAndUpdate(
       { documentId: docId, userId: req.user.id },
       {
         userId: req.user.id,
         documentId: docId,
-        tldr: parsed.tldr,
-        sections: parsed.sections,
+        tldr: String(parsed.tldr),
+        sections: parsed.sections.map((s) => ({
+          heading: String(s.heading || 'Section'),
+          bullets: Array.isArray(s.bullets) ? s.bullets.map(String) : [],
+          keyTerms: Array.isArray(s.keyTerms) ? s.keyTerms.map(String) : [],
+        })),
         generatedAt: new Date(),
       },
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
 
-    res.status(200).json({
-      success: true,
-      smartNote,
-    });
+    res.status(200).json({ success: true, smartNote, notes: smartNote });
   } catch (error) {
-    console.error('Generate notes error:', error.message || error);
-    res.status(500).json({
-      success: false,
-      message: error.message || 'Server error generating notes.',
-    });
+    next(error);
   }
 };
 
-/**
- * @desc    Generate a quiz from a document using AI
- * @route   POST /api/ai/quiz/:docId
- * @access  Private
- */
-const generateQuiz = async (req, res) => {
+const generateQuiz = async (req, res, next) => {
   try {
     const { docId } = req.params;
     const { numQuestions } = req.body;
 
     const document = await fetchDocument(docId, req.user.id);
     if (!document) {
-      return res.status(404).json({
-        success: false,
-        message: 'Document not found.',
-      });
+      return res.status(404).json({ success: false, message: 'Document not found.' });
     }
 
-    const questionCount = numQuestions && Number(numQuestions) > 0
-      ? Math.min(Number(numQuestions), 20)
+    const parsedCount = Number(numQuestions);
+    const questionCount = Number.isFinite(parsedCount) && parsedCount > 0
+      ? Math.min(Math.floor(parsedCount), 20)
       : 10;
 
-    const messages = generateQuizPrompt(document.content, questionCount);
-
-    const completion = await groq.chat.completions.create({
-      messages,
-      model: 'llama-3.1-8b-instant',
-      temperature: 0.5,
-      max_tokens: 4096,
-    });
-
-    const responseText = completion.choices[0]?.message?.content;
-    if (!responseText) {
-      return res.status(502).json({
-        success: false,
-        message: 'AI did not return a valid response. Please try again.',
-      });
-    }
+    const responseText = await callGroq(
+      generateQuizPrompt(document.content, questionCount),
+      { temperature: 0.5 }
+    );
 
     const parsed = parseAIJson(responseText);
-    if (!parsed || !Array.isArray(parsed) || parsed.length === 0) {
+    if (!Array.isArray(parsed) || parsed.length === 0) {
       return res.status(502).json({
         success: false,
         message: 'Failed to parse AI response into quiz questions. Please try again.',
       });
     }
 
-    // Validate and sanitize each question
     const questions = parsed
-      .filter((q) => q.question && Array.isArray(q.options) && q.options.length === 4 && typeof q.correctIndex === 'number')
+      .filter(
+        (q) =>
+          q?.question &&
+          Array.isArray(q.options) &&
+          q.options.length === 4 &&
+          typeof q.correctIndex === 'number'
+      )
       .map((q) => ({
-        question: q.question,
-        options: q.options.slice(0, 4),
-        correctIndex: Math.max(0, Math.min(3, q.correctIndex)),
-        explanation: q.explanation || '',
+        question: String(q.question),
+        options: q.options.slice(0, 4).map(String),
+        correctIndex: Math.max(0, Math.min(3, Math.floor(q.correctIndex))),
+        explanation: String(q.explanation || ''),
       }));
 
     if (questions.length === 0) {
@@ -158,88 +141,62 @@ const generateQuiz = async (req, res) => {
       });
     }
 
-    // Save quiz
     const quiz = await Quiz.create({
       userId: req.user.id,
       documentId: docId,
       questions,
     });
 
-    res.status(200).json({
-      success: true,
-      quiz,
-    });
+    res.status(200).json({ success: true, quiz });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message || 'Server error generating quiz.',
-    });
+    next(error);
   }
 };
 
-/**
- * @desc    Chat with AI about a document
- * @route   POST /api/ai/chat/:docId
- * @access  Private
- */
-const chat = async (req, res) => {
+const chat = async (req, res, next) => {
   try {
     const { docId } = req.params;
     const { message } = req.body;
 
-    if (!message || typeof message !== 'string' || message.trim().length === 0) {
+    if (typeof message !== 'string' || message.trim().length === 0) {
+      return res.status(400).json({ success: false, message: 'Please provide a message.' });
+    }
+
+    const trimmedMsg = message.trim();
+    if (trimmedMsg.length > MAX_CHAT_MESSAGE_LENGTH) {
       return res.status(400).json({
         success: false,
-        message: 'Please provide a message.',
+        message: `Message must be under ${MAX_CHAT_MESSAGE_LENGTH} characters.`,
       });
     }
 
     const document = await fetchDocument(docId, req.user.id);
     if (!document) {
-      return res.status(404).json({
-        success: false,
-        message: 'Document not found.',
-      });
+      return res.status(404).json({ success: false, message: 'Document not found.' });
     }
 
-    // Fetch or create chat history
-    let chatHistory = await ChatHistory.findOne({
-      documentId: docId,
-      userId: req.user.id,
-    });
-
+    let chatHistory = await ChatHistory.findOne({ documentId: docId, userId: req.user.id });
     if (!chatHistory) {
-      chatHistory = await ChatHistory.create({
+      chatHistory = new ChatHistory({
         userId: req.user.id,
         documentId: docId,
         messages: [],
       });
     }
 
-    // Build prompt with chat history (keep last 20 messages for context window)
     const recentHistory = chatHistory.messages.slice(-20);
-    const messages = generateChatPrompt(document.content, recentHistory, message.trim());
+    const assistantMessage = await callGroq(
+      generateChatPrompt(document.content, recentHistory, trimmedMsg),
+      { temperature: 0.7, maxTokens: 2048 }
+    );
 
-    const completion = await groq.chat.completions.create({
-      messages,
-      model: 'llama-3.1-8b-instant',
-      temperature: 0.7,
-      max_tokens: 4096,
-    });
-
-    const assistantMessage = completion.choices[0]?.message?.content;
-    if (!assistantMessage) {
-      return res.status(502).json({
-        success: false,
-        message: 'AI did not return a valid response. Please try again.',
-      });
-    }
-
-    // Save both user and assistant messages to history
     chatHistory.messages.push(
-      { role: 'user', content: message.trim() },
+      { role: 'user', content: trimmedMsg },
       { role: 'assistant', content: assistantMessage }
     );
+    if (chatHistory.messages.length > MAX_STORED_CHAT_MESSAGES) {
+      chatHistory.messages = chatHistory.messages.slice(-MAX_STORED_CHAT_MESSAGES);
+    }
     await chatHistory.save();
 
     res.status(200).json({
@@ -251,62 +208,34 @@ const chat = async (req, res) => {
       },
     });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message || 'Server error during chat.',
-    });
+    next(error);
   }
 };
 
-/**
- * @desc    Generate flashcards from a document using AI
- * @route   POST /api/ai/flashcards/:docId
- * @access  Private
- */
-const generateFlashcards = async (req, res) => {
+const generateFlashcards = async (req, res, next) => {
   try {
     const { docId } = req.params;
-
     const document = await fetchDocument(docId, req.user.id);
     if (!document) {
-      return res.status(404).json({
-        success: false,
-        message: 'Document not found.',
-      });
+      return res.status(404).json({ success: false, message: 'Document not found.' });
     }
 
-    const messages = generateFlashcardsPrompt(document.content);
-
-    const completion = await groq.chat.completions.create({
-      messages,
-      model: 'llama-3.1-8b-instant',
-      temperature: 0.6,
-      max_tokens: 4096,
-    });
-
-    const responseText = completion.choices[0]?.message?.content;
-    if (!responseText) {
-      return res.status(502).json({
-        success: false,
-        message: 'AI did not return a valid response. Please try again.',
-      });
-    }
+    const responseText = await callGroq(
+      generateFlashcardsPrompt(document.content),
+      { temperature: 0.6 }
+    );
 
     const parsed = parseAIJson(responseText);
-    if (!parsed || !Array.isArray(parsed) || parsed.length === 0) {
+    if (!Array.isArray(parsed) || parsed.length === 0) {
       return res.status(502).json({
         success: false,
         message: 'Failed to parse AI response into flashcards. Please try again.',
       });
     }
 
-    // Validate and sanitize flashcards
     const flashcards = parsed
-      .filter((card) => card.front && card.back)
-      .map((card) => ({
-        front: card.front,
-        back: card.back,
-      }));
+      .filter((card) => card?.front && card?.back)
+      .map((card) => ({ front: String(card.front), back: String(card.back) }));
 
     if (flashcards.length === 0) {
       return res.status(502).json({
@@ -315,7 +244,6 @@ const generateFlashcards = async (req, res) => {
       });
     }
 
-    // Save flashcards to DB (upsert)
     const flashcardSet = await FlashcardSet.findOneAndUpdate(
       { documentId: docId, userId: req.user.id },
       {
@@ -333,139 +261,78 @@ const generateFlashcards = async (req, res) => {
       documentId: docId,
     });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message || 'Server error generating flashcards.',
-    });
+    next(error);
   }
 };
 
-/**
- * @desc    Generate a summary of a document using AI
- * @route   POST /api/ai/summarize/:docId
- * @access  Private
- */
-const generateSummary = async (req, res) => {
+const generateSummary = async (req, res, next) => {
   try {
     const { docId } = req.params;
-
     const document = await fetchDocument(docId, req.user.id);
     if (!document) {
-      return res.status(404).json({
-        success: false,
-        message: 'Document not found.',
-      });
+      return res.status(404).json({ success: false, message: 'Document not found.' });
     }
 
-    const messages = generateSummaryPrompt(document.content);
-
-    const completion = await groq.chat.completions.create({
-      messages,
-      model: 'llama-3.1-8b-instant',
+    const summary = await callGroq(generateSummaryPrompt(document.content), {
       temperature: 0.3,
-      max_tokens: 1024,
+      maxTokens: 1024,
     });
 
-    const summary = completion.choices[0]?.message?.content;
-    if (!summary) {
-      return res.status(502).json({
-        success: false,
-        message: 'AI did not return a valid response. Please try again.',
-      });
-    }
-
-    // Optionally save summary to the document
     document.summary = summary;
     await document.save();
 
-    res.status(200).json({
-      success: true,
-      summary,
-      documentId: docId,
-    });
+    res.status(200).json({ success: true, summary, documentId: docId });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: error.message || 'Server error generating summary.',
-    });
+    next(error);
   }
 };
 
-/**
- * @desc    Get existing notes for a document
- * @route   GET /api/ai/notes/:docId
- * @access  Private
- */
-const getNotes = async (req, res) => {
+const getNotes = async (req, res, next) => {
   try {
-    const { docId } = req.params;
-    const note = await SmartNote.findOne({ documentId: docId, userId: req.user.id });
+    if (!ensureValidDocId(req, res)) return;
+    const note = await SmartNote.findOne({ documentId: req.params.docId, userId: req.user.id });
     res.json({ success: true, notes: note || null });
   } catch (error) {
-    res.status(500).json({ success: false, message: 'Failed to fetch notes.' });
+    next(error);
   }
 };
 
-/**
- * @desc    Get existing flashcards for a document
- * @route   GET /api/ai/flashcards/:docId
- * @access  Private
- */
-const getFlashcards = async (req, res) => {
+const getFlashcards = async (req, res, next) => {
   try {
-    const { docId } = req.params;
+    if (!ensureValidDocId(req, res)) return;
     const flashcardSet = await FlashcardSet.findOne({
-      documentId: docId,
+      documentId: req.params.docId,
       userId: req.user.id,
     });
-    res.json({
-      success: true,
-      flashcards: flashcardSet ? flashcardSet.cards : null,
-    });
+    res.json({ success: true, flashcards: flashcardSet ? flashcardSet.cards : null });
   } catch (error) {
-    res.status(500).json({ success: false, message: 'Failed to fetch flashcards.' });
+    next(error);
   }
 };
 
-/**
- * @desc    Get existing chat history for a document
- * @route   GET /api/ai/chat/:docId
- * @access  Private
- */
-const getChatHistory = async (req, res) => {
+const getChatHistory = async (req, res, next) => {
   try {
-    const { docId } = req.params;
+    if (!ensureValidDocId(req, res)) return;
     const chatHistory = await ChatHistory.findOne({
-      documentId: docId,
+      documentId: req.params.docId,
       userId: req.user.id,
     });
-    res.json({
-      success: true,
-      messages: chatHistory ? chatHistory.messages : [],
-    });
+    res.json({ success: true, messages: chatHistory ? chatHistory.messages : [] });
   } catch (error) {
-    res.status(500).json({ success: false, message: 'Failed to fetch chat history.' });
+    next(error);
   }
 };
 
-/**
- * @desc    Get latest quiz for a document
- * @route   GET /api/ai/quiz/:docId
- * @access  Private
- */
-const getLatestQuiz = async (req, res) => {
+const getLatestQuiz = async (req, res, next) => {
   try {
-    const { docId } = req.params;
+    if (!ensureValidDocId(req, res)) return;
     const quiz = await Quiz.findOne({
-      documentId: docId,
+      documentId: req.params.docId,
       userId: req.user.id,
     }).sort('-createdAt');
-    res.json({
-      success: true,
-      quiz: quiz || null,
-    });
+    res.json({ success: true, quiz: quiz || null });
   } catch (error) {
-    res.status(500).json({ success: false, message: 'Failed to fetch quiz.' });
+    next(error);
   }
 };
 

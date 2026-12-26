@@ -4,9 +4,9 @@ import ErrorBoundary from '@/components/common/ErrorBoundary';
 
 export default function AppLayout() {
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--color-bg)' }}>
+    <div className="min-h-screen bg-bg text-ink">
       <Navbar />
-      <main style={{ paddingTop: 64, minHeight: '100vh' }}>
+      <main className="pt-16 min-h-screen">
         <ErrorBoundary>
           <Outlet />
         </ErrorBoundary>

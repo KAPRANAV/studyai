@@ -1,135 +1,94 @@
 import { useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { FileText, Trash2, ArrowRight, Upload } from 'lucide-react';
-import GlowCard from '@/components/common/GlowCard';
-import TiltCard from '@/components/common/TiltCard';
+import { FileText, Trash2, ArrowUpRight, Upload } from 'lucide-react';
 import { DocumentSkeleton } from '@/components/common/SkeletonLoader';
+
+const formatFileSize = (bytes) => {
+  if (!bytes) return '';
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
 
 export default function RecentDocuments({ documents, loading, onDelete, onUploadClick }) {
   const navigate = useNavigate();
 
-  if (loading) {
-    return (
-      <div>
-        <h2 style={{ fontSize: 18, fontFamily: 'var(--font-heading)', fontWeight: 700, color: 'var(--color-text)', marginBottom: 20 }}>
-          Recent Documents
-        </h2>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 20 }}>
-          {[1, 2, 3].map(i => <DocumentSkeleton key={i} />)}
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-        <h2 style={{ fontSize: 18, fontFamily: 'var(--font-heading)', fontWeight: 700, color: 'var(--color-text)' }}>
-          Recent Documents
-        </h2>
-        <motion.button
-          whileHover={{ scale: 1.03 }}
-          whileTap={{ scale: 0.97 }}
-          onClick={onUploadClick}
-          className="btn-primary"
-          style={{ width: 'auto', padding: '10px 20px' }}
-        >
-          <Upload style={{ width: 16, height: 16 }} /> Upload PDF
-        </motion.button>
+    <section className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-base font-semibold text-ink">Documents</h2>
+        <span className="text-xs font-mono text-ink-muted">
+          {documents.length} {documents.length === 1 ? 'file' : 'files'}
+        </span>
       </div>
 
-      {documents.length === 0 ? (
-        <GlowCard glowColor="purple" style={{ padding: '56px 32px', textAlign: 'center' }}>
-          <FileText style={{ width: 48, height: 48, color: 'var(--color-muted)', margin: '0 auto 16px' }} />
-          <h3 style={{ fontSize: 18, fontFamily: 'var(--font-heading)', fontWeight: 700, color: 'var(--color-text)', marginBottom: 8 }}>
-            No documents yet
-          </h3>
-          <p style={{ fontSize: 14, color: 'var(--color-text-secondary)', marginBottom: 24 }}>
-            Upload your first PDF to get started
+      {loading ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {[1, 2, 3, 4].map((i) => <DocumentSkeleton key={i} />)}
+        </div>
+      ) : documents.length === 0 ? (
+        <div className="surface-card p-10 sm:p-14 text-center flex flex-col items-center">
+          <div className="w-11 h-11 rounded-xl bg-surface-hover border border-border flex items-center justify-center mb-4">
+            <FileText className="w-5 h-5 text-ink-secondary" />
+          </div>
+          <h3 className="text-base font-semibold text-ink mb-1.5">Your library is empty</h3>
+          <p className="text-sm text-ink-secondary max-w-xs mb-6">
+            Upload a lecture deck, paper, or textbook chapter as a PDF to generate notes, flashcards, and quizzes.
           </p>
-          <motion.button
-            whileHover={{ scale: 1.03 }}
-            whileTap={{ scale: 0.97 }}
-            className="btn-secondary"
-            onClick={onUploadClick}
-            style={{ width: 'auto', padding: '10px 24px', display: 'inline-flex' }}
-          >
-            Upload your first document
-          </motion.button>
-        </GlowCard>
+          <button type="button" onClick={onUploadClick} className="btn-ghost">
+            <Upload className="w-4 h-4" />
+            Upload your first PDF
+          </button>
+        </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 20 }}>
-          {documents.map((doc, i) => (
-            <motion.div
+        <div className="surface-card divide-y divide-border overflow-hidden">
+          {documents.map((doc) => (
+            <article
               key={doc._id}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.05 * i }}
+              onClick={() => navigate(`/study/${doc._id}`)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  navigate(`/study/${doc._id}`);
+                }
+              }}
+              tabIndex={0}
+              role="link"
+              className="group flex items-center gap-4 px-5 py-4 hover:bg-surface-hover transition-colors cursor-pointer"
             >
-              <TiltCard intensity={5}>
-                <GlowCard style={{ padding: 20, height: '100%', cursor: 'pointer' }}>
-                  <div
-                    onClick={() => navigate(`/study/${doc._id}`)}
-                    style={{ display: 'flex', alignItems: 'flex-start', gap: 16 }}
-                  >
-                    <div style={{
-                      padding: 10,
-                      borderRadius: 12,
-                      background: 'rgba(126, 255, 245, 0.1)',
-                      border: '1px solid rgba(126, 255, 245, 0.15)',
-                      flexShrink: 0,
-                    }}>
-                      <FileText style={{ width: 20, height: 20, color: '#7efff5' }} />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <h3 style={{
-                        fontSize: 14,
-                        fontWeight: 600,
-                        color: 'var(--color-text)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}>
-                        {doc.title}
-                      </h3>
-                      <p style={{ fontSize: 12, color: 'var(--color-muted)', marginTop: 6 }}>
-                        {doc.pageCount} pages &middot; {new Date(doc.createdAt).toLocaleDateString()}
-                      </p>
-                    </div>
-                    <ArrowRight style={{ width: 16, height: 16, color: 'var(--color-muted)', flexShrink: 0, marginTop: 2 }} />
-                  </div>
-                  <div style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'flex-end',
-                    marginTop: 16,
-                    paddingTop: 12,
-                    borderTop: '1px solid rgba(120, 160, 255, 0.08)',
-                  }}>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDelete(doc._id);
-                      }}
-                      style={{
-                        padding: 6,
-                        borderRadius: 8,
-                        color: 'var(--color-muted)',
-                        background: 'none',
-                        border: 'none',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s',
-                      }}
-                    >
-                      <Trash2 style={{ width: 14, height: 14 }} />
-                    </button>
-                  </div>
-                </GlowCard>
-              </TiltCard>
-            </motion.div>
+              <div className="w-10 h-10 rounded-lg bg-accent-soft border border-accent-border/60 flex items-center justify-center shrink-0">
+                <FileText className="w-4 h-4 text-accent" />
+              </div>
+
+              <div className="flex-1 min-w-0">
+                <h3 className="text-sm font-medium text-ink truncate group-hover:text-accent transition-colors">
+                  {doc.title}
+                </h3>
+                <p className="text-xs text-ink-muted mt-0.5 font-mono">
+                  {doc.pageCount ? `${doc.pageCount}p` : 'PDF'}
+                  {doc.fileSize ? ` · ${formatFileSize(doc.fileSize)}` : ''}
+                  {' · '}
+                  {new Date(doc.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDelete(doc._id);
+                  }}
+                  aria-label={`Delete ${doc.title}`}
+                  title="Delete document"
+                  className="p-2 rounded-lg text-ink-muted hover:text-danger hover:bg-danger-soft transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+                <ArrowUpRight className="w-4 h-4 text-ink-muted group-hover:text-ink transition-colors ml-0.5" />
+              </div>
+            </article>
           ))}
         </div>
       )}
-    </div>
+    </section>
   );
 }

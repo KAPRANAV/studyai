@@ -1,8 +1,14 @@
 import axios from 'axios';
 
+const resolveBaseURL = () => {
+  const raw = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').trim().replace(/\/+$/, '');
+  return raw.endsWith('/api') ? raw : `${raw}/api`;
+};
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000/api',
+  baseURL: resolveBaseURL(),
   headers: { 'Content-Type': 'application/json' },
+  timeout: 45000,
 });
 
 api.interceptors.request.use((config) => {
@@ -16,10 +22,15 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const reqUrl = error.config?.url || '';
+    const isAuthAttempt = reqUrl.includes('/auth/login') || reqUrl.includes('/auth/register');
+
+    if (error.response?.status === 401 && !isAuthAttempt) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
-      window.location.href = '/auth';
+      if (window.location.pathname !== '/auth') {
+        window.location.replace('/auth');
+      }
     }
     return Promise.reject(error);
   }

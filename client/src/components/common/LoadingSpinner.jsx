@@ -1,28 +1,16 @@
-import { motion } from 'framer-motion';
-
-const sizes = {
-  sm: { width: 20, height: 20 },
-  md: { width: 32, height: 32 },
-  lg: { width: 48, height: 48 },
+const sizeClasses = {
+  sm: 'w-4 h-4 border-2',
+  md: 'w-7 h-7 border-2',
+  lg: 'w-9 h-9 border-[2.5px]',
 };
 
 export default function LoadingSpinner({ size = 'md', text }) {
-  const dims = sizes[size];
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
-      <motion.div
-        style={{
-          ...dims,
-          border: '2px solid rgba(120, 160, 255, 0.12)',
-          borderRadius: '50%',
-          borderTopColor: '#7efff5',
-        }}
-        animate={{ rotate: 360 }}
-        transition={{ duration: 1, repeat: Infinity, ease: 'linear' }}
+    <div className="flex flex-col items-center gap-3" role="status" aria-live="polite">
+      <div
+        className={`${sizeClasses[size] || sizeClasses.md} rounded-full border-border-strong border-t-accent animate-spin`}
       />
-      {text && (
-        <p style={{ fontSize: 14, color: 'var(--color-text-secondary)' }}>{text}</p>
-      )}
+      {text && <p className="text-sm text-ink-secondary">{text}</p>}
     </div>
   );
 }

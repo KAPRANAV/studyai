@@ -57,4 +57,6 @@ const quizSchema = new mongoose.Schema({
   ],
 }, { timestamps: true });
 
+quizSchema.index({ userId: 1, documentId: 1, createdAt: -1 });
+
 module.exports = mongoose.model('Quiz', quizSchema);

@@ -4,16 +4,11 @@ const Document = require('../models/Document');
 const SmartNote = require('../models/SmartNote');
 const Quiz = require('../models/Quiz');
 const ChatHistory = require('../models/ChatHistory');
-const Progress = require('../models/Progress');
-const { validateObjectId, cleanExtractedText } = require('../utils/helpers');
 const FlashcardSet = require('../models/Flashcard');
+const Progress = require('../models/Progress');
+const { validateObjectId, sanitizeFilename, cleanExtractedText } = require('../utils/helpers');
 
-/**
- * @desc    Upload and parse a PDF document
- * @route   POST /api/documents/upload
- * @access  Private
- */
-const uploadDocument = async (req, res) => {
+const uploadDocument = async (req, res, next) => {
   try {
     if (!req.file) {
       return res.status(400).json({
@@ -22,69 +17,57 @@ const uploadDocument = async (req, res) => {
       });
     }
 
-    // Parse PDF content
     let pdfData;
     try {
       pdfData = await pdfParse(req.file.buffer);
-    } catch (parseError) {
+    } catch {
       return res.status(400).json({
         success: false,
         message: 'Failed to parse PDF. The file may be corrupted or password-protected.',
       });
     }
 
-    const { text, numpages } = pdfData;
-    const cleanedText = cleanExtractedText(text);
-
-    if (!cleanedText || cleanedText.trim().length === 0) {
+    const cleanedText = cleanExtractedText(pdfData.text);
+    if (!cleanedText) {
       return res.status(400).json({
         success: false,
         message: 'The PDF appears to be empty or contains only images (no extractable text).',
       });
     }
 
-    // Store the raw PDF as base64
-    const rawPdf = req.file.buffer.toString('base64');
-
-    // Create document record
+    const safeFileName = sanitizeFilename(req.file.originalname);
     const document = await Document.create({
       userId: req.user.id,
-      title: req.file.originalname.replace(/\.pdf$/i, ''),
+      title: safeFileName.replace(/\.pdf$/i, '') || 'Untitled Document',
       content: cleanedText,
-      rawPdf,
-      fileName: req.file.originalname,
+      rawPdf: req.file.buffer.toString('base64'),
+      fileName: safeFileName,
       fileSize: req.file.size,
-      pageCount: numpages,
+      pageCount: pdfData.numpages,
     });
 
-    // Return the document without rawPdf and content for response efficiency
+    await Progress.findOneAndUpdate(
+      { userId: req.user.id },
+      { $inc: { totalDocuments: 1 } },
+      { upsert: true }
+    );
+
     const responseDoc = document.toObject();
     delete responseDoc.rawPdf;
     delete responseDoc.content;
 
-    res.status(201).json({
-      success: true,
-      document: responseDoc,
-    });
+    res.status(201).json({ success: true, document: responseDoc });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: 'Server error during document upload.',
-      ...(process.env.NODE_ENV === 'development' && { error: error.message }),
-    });
+    next(error);
   }
 };
 
-/**
- * @desc    Get all documents for the logged-in user
- * @route   GET /api/documents
- * @access  Private
- */
-const getDocuments = async (req, res) => {
+const getDocuments = async (req, res, next) => {
   try {
     const documents = await Document.find({ userId: req.user.id })
       .select('-content -rawPdf')
-      .sort('-createdAt');
+      .sort('-createdAt')
+      .lean();
 
     res.status(200).json({
       success: true,
@@ -92,81 +75,44 @@ const getDocuments = async (req, res) => {
       documents,
     });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching documents.',
-      ...(process.env.NODE_ENV === 'development' && { error: error.message }),
-    });
+    next(error);
   }
 };
 
-/**
- * @desc    Get a single document by ID
- * @route   GET /api/documents/:id
- * @access  Private
- */
-const getDocument = async (req, res) => {
+const getDocument = async (req, res, next) => {
   try {
     const { id } = req.params;
-
     if (!validateObjectId(id)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid document ID.',
-      });
+      return res.status(400).json({ success: false, message: 'Invalid document ID.' });
     }
 
-    const document = await Document.findOne({
-      _id: id,
-      userId: req.user.id,
-    }).select('-rawPdf');
+    const document = await Document.findOne({ _id: id, userId: req.user.id })
+      .select('-rawPdf')
+      .lean();
 
     if (!document) {
-      return res.status(404).json({
-        success: false,
-        message: 'Document not found.',
-      });
+      return res.status(404).json({ success: false, message: 'Document not found.' });
     }
 
-    res.status(200).json({
-      success: true,
-      document,
-    });
+    res.status(200).json({ success: true, document });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching document.',
-      ...(process.env.NODE_ENV === 'development' && { error: error.message }),
-    });
+    next(error);
   }
 };
 
-/**
- * @desc    Get the raw PDF file for a document
- * @route   GET /api/documents/:id/file
- * @access  Private
- */
-const getDocumentFile = async (req, res) => {
+const getDocumentFile = async (req, res, next) => {
   try {
     const { id } = req.params;
-
     if (!validateObjectId(id)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid document ID.',
-      });
+      return res.status(400).json({ success: false, message: 'Invalid document ID.' });
     }
 
-    const document = await Document.findOne({
-      _id: id,
-      userId: req.user.id,
-    }).select('rawPdf fileName');
+    const document = await Document.findOne({ _id: id, userId: req.user.id })
+      .select('rawPdf fileName')
+      .lean();
 
     if (!document) {
-      return res.status(404).json({
-        success: false,
-        message: 'Document not found.',
-      });
+      return res.status(404).json({ success: false, message: 'Document not found.' });
     }
 
     if (!document.rawPdf) {
@@ -176,64 +122,53 @@ const getDocumentFile = async (req, res) => {
       });
     }
 
-    // Convert base64 back to buffer and send as PDF
     const pdfBuffer = Buffer.from(document.rawPdf, 'base64');
+    const safeName = sanitizeFilename(document.fileName);
 
     res.set({
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `inline; filename="${document.fileName || 'document.pdf'}"`,
+      'Content-Disposition': `inline; filename="${safeName}"`,
       'Content-Length': pdfBuffer.length,
+      'X-Content-Type-Options': 'nosniff',
     });
 
     res.send(pdfBuffer);
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: 'Server error fetching document file.',
-      ...(process.env.NODE_ENV === 'development' && { error: error.message }),
-    });
+    next(error);
   }
 };
 
-/**
- * @desc    Delete a document and all associated data
- * @route   DELETE /api/documents/:id
- * @access  Private
- */
-const deleteDocument = async (req, res) => {
+const deleteDocument = async (req, res, next) => {
   try {
     const { id } = req.params;
-
     if (!validateObjectId(id)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid document ID.',
-      });
+      return res.status(400).json({ success: false, message: 'Invalid document ID.' });
     }
 
-    const document = await Document.findOne({
-      _id: id,
-      userId: req.user.id,
-    });
-
+    const document = await Document.findOne({ _id: id, userId: req.user.id });
     if (!document) {
-      return res.status(404).json({
-        success: false,
-        message: 'Document not found.',
-      });
+      return res.status(404).json({ success: false, message: 'Document not found.' });
     }
 
-    // Cascade delete all associated data
     await Promise.allSettled([
-      SmartNote.deleteMany({ documentId: id }),
-      Quiz.deleteMany({ documentId: id }),
-      ChatHistory.deleteMany({ documentId: id }),
-      FlashcardSet.deleteMany({ documentId: id }),
-      Progress.updateMany(
+      SmartNote.deleteMany({ documentId: id, userId: req.user.id }),
+      Quiz.deleteMany({ documentId: id, userId: req.user.id }),
+      ChatHistory.deleteMany({ documentId: id, userId: req.user.id }),
+      FlashcardSet.deleteMany({ documentId: id, userId: req.user.id }),
+      Progress.updateOne(
         { userId: req.user.id },
-        { $pull: { quizScores: { documentId: new mongoose.Types.ObjectId(id) } } }
+        {
+          $pull: { quizScores: { documentId: new mongoose.Types.ObjectId(id) } },
+          $inc: { totalDocuments: -1 },
+        }
       ),
     ]);
+
+    await Progress.updateOne(
+      { userId: req.user.id, totalDocuments: { $lt: 0 } },
+      { $set: { totalDocuments: 0 } }
+    );
+
     await document.deleteOne();
 
     res.status(200).json({
@@ -241,11 +176,7 @@ const deleteDocument = async (req, res) => {
       message: 'Document and all associated data deleted successfully.',
     });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: 'Server error deleting document.',
-      ...(process.env.NODE_ENV === 'development' && { error: error.message }),
-    });
+    next(error);
   }
 };
 

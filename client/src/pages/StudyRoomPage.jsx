@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { useDocuments } from '@/hooks/useDocuments';
@@ -11,20 +11,19 @@ import QuizTab from '@/components/study/QuizTab';
 import AiTutorTab from '@/components/study/AiTutorTab';
 import ProgressTab from '@/components/study/ProgressTab';
 import {
-  FileText, ArrowLeft, Hash, Type,
-  BookOpen, Layers, Brain, MessageSquare, BarChart3,
+  FileText, ArrowLeft, BookOpen, Layers, Brain, MessageSquare, BarChart3, AlignLeft,
 } from 'lucide-react';
 import { STUDY_TABS } from '@/lib/constants';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
 
 const tabs = [
-  { id: STUDY_TABS.DOCUMENT, label: 'Document', icon: FileText, color: '#7efff5' },
-  { id: STUDY_TABS.NOTES, label: 'Notes', icon: BookOpen, color: '#a78bfa' },
-  { id: STUDY_TABS.FLASHCARDS, label: 'Cards', icon: Layers, color: '#fb7185' },
-  { id: STUDY_TABS.QUIZ, label: 'Quiz', icon: Brain, color: '#7efff5' },
-  { id: STUDY_TABS.TUTOR, label: 'Tutor', icon: MessageSquare, color: '#a78bfa' },
-  { id: STUDY_TABS.PROGRESS, label: 'Stats', icon: BarChart3, color: '#34d399' },
+  { id: STUDY_TABS.DOCUMENT, label: 'Document', icon: FileText },
+  { id: STUDY_TABS.NOTES, label: 'Notes', icon: BookOpen },
+  { id: STUDY_TABS.FLASHCARDS, label: 'Flashcards', icon: Layers },
+  { id: STUDY_TABS.QUIZ, label: 'Quiz', icon: Brain },
+  { id: STUDY_TABS.TUTOR, label: 'Tutor', icon: MessageSquare },
+  { id: STUDY_TABS.PROGRESS, label: 'Stats', icon: BarChart3 },
 ];
 
 export default function StudyRoomPage() {
@@ -38,23 +37,28 @@ export default function StudyRoomPage() {
   const [error, setError] = useState(null);
   const [activeTab, setActiveTab] = useState(STUDY_TABS.DOCUMENT);
   const [pdfUrl, setPdfUrl] = useState(null);
+  const [showTextView, setShowTextView] = useState(false);
 
-  // Lifted state — persists across tab switches
   const [notes, setNotes] = useState(null);
   const [flashcards, setFlashcards] = useState(null);
+  const [flashcardsVersion, setFlashcardsVersion] = useState(0);
   const [quiz, setQuiz] = useState(null);
   const [chatMessages, setChatMessages] = useState([]);
 
-  // Fetch document + all existing study data on mount
   useEffect(() => {
+    if (!documentId) return;
+    let cancelled = false;
+
     const fetchAll = async () => {
       try {
         setLoading(true);
+        setError(null);
         const doc = await getDocument(documentId);
+        if (cancelled) return;
+
         setDocument(doc);
         recordSession(documentId);
 
-        // Fetch all existing data in parallel (fail silently for each)
         const [notesRes, flashcardsRes, chatRes, quizRes] = await Promise.allSettled([
           api.get(`/ai/notes/${documentId}`),
           api.get(`/ai/flashcards/${documentId}`),
@@ -62,49 +66,59 @@ export default function StudyRoomPage() {
           api.get(`/ai/quiz/${documentId}`),
         ]);
 
-        if (notesRes.status === 'fulfilled' && notesRes.value.data.notes) {
-          setNotes(notesRes.value.data.notes);
+        if (cancelled) return;
+        setNotes(notesRes.status === 'fulfilled' ? notesRes.value.data.notes || null : null);
+        setFlashcards(flashcardsRes.status === 'fulfilled' ? flashcardsRes.value.data.flashcards || null : null);
+        setChatMessages(chatRes.status === 'fulfilled' ? chatRes.value.data.messages || [] : []);
+        setQuiz(quizRes.status === 'fulfilled' ? quizRes.value.data.quiz || null : null);
+      } catch {
+        if (!cancelled) {
+          setError('Document not found');
+          toast.error('Document not found');
         }
-        if (flashcardsRes.status === 'fulfilled' && flashcardsRes.value.data.flashcards) {
-          setFlashcards(flashcardsRes.value.data.flashcards);
-        }
-        if (chatRes.status === 'fulfilled' && chatRes.value.data.messages?.length > 0) {
-          setChatMessages(chatRes.value.data.messages);
-        }
-        if (quizRes.status === 'fulfilled' && quizRes.value.data.quiz) {
-          setQuiz(quizRes.value.data.quiz);
-        }
-      } catch (err) {
-        setError('Document not found');
-        toast.error('Document not found');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
-    if (documentId) fetchAll();
-  }, [documentId]);
+    fetchAll();
+    return () => {
+      cancelled = true;
+    };
+  }, [documentId, getDocument, recordSession]);
 
-  // Fetch the raw PDF file as a blob URL for the viewer
   useEffect(() => {
+    if (!documentId) return;
+    let cancelled = false;
     let blobUrl = null;
-    const fetchPdf = async () => {
-      try {
-        const res = await api.get(`/documents/${documentId}/file`, { responseType: 'blob' });
+
+    api.get(`/documents/${documentId}/file`, { responseType: 'blob' })
+      .then((res) => {
+        if (cancelled) return;
         blobUrl = URL.createObjectURL(res.data);
         setPdfUrl(blobUrl);
-      } catch {
-        // Silently fail — text fallback will show
-      }
-    };
-    if (documentId) fetchPdf();
+      })
+      .catch(() => {
+        if (!cancelled) setPdfUrl(null);
+      });
+
     return () => {
+      cancelled = true;
       if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
   }, [documentId]);
 
+  const wordCount = useMemo(() => {
+    if (!document?.content) return null;
+    const count = document.content.trim().split(/\s+/).filter(Boolean).length;
+    return count >= 1000 ? `${(count / 1000).toFixed(1)}k words` : `${count} words`;
+  }, [document]);
+
   const handleNotesUpdate = useCallback((newNotes) => setNotes(newNotes), []);
-  const handleFlashcardsUpdate = useCallback((newCards) => setFlashcards(newCards), []);
+  const handleFlashcardsUpdate = useCallback((newCards) => {
+    setFlashcards(newCards);
+    setFlashcardsVersion((v) => v + 1);
+  }, []);
   const handleQuizUpdate = useCallback((newQuiz) => setQuiz(newQuiz), []);
   const handleChatMessagesUpdate = useCallback((newMessages) => setChatMessages(newMessages), []);
 
@@ -112,45 +126,50 @@ export default function StudyRoomPage() {
     switch (activeTab) {
       case STUDY_TABS.DOCUMENT:
         return (
-          <div style={{ width: '100%', height: '100%', display: 'flex', justifyContent: 'center' }}>
-            {pdfUrl ? (
-              <iframe
-                src={pdfUrl}
-                title="PDF Viewer"
-                style={{
-                  width: '100%',
-                  maxWidth: 900,
-                  height: '100%',
-                  border: 'none',
-                  background: '#2a2a2a',
-                  borderRadius: 0,
-                }}
-              />
-            ) : (
-              <div style={{ maxWidth: 800, margin: '0 auto', padding: '32px 24px', width: '100%' }}>
-                {document?.content ? (
-                  document.content.split('\n\n').map((paragraph, i) => (
-                    paragraph.trim() && (
-                      <p key={i} style={{
-                        fontSize: 15, color: 'var(--color-text-secondary)',
-                        lineHeight: 1.8, marginBottom: 20,
-                      }}>
-                        {paragraph}
-                      </p>
-                    )
-                  ))
-                ) : (
-                  <p style={{ color: 'var(--color-text-secondary)', textAlign: 'center', padding: 48 }}>
-                    No content available
-                  </p>
-                )}
+          <div className="h-full flex flex-col">
+            {pdfUrl && (
+              <div className="px-5 py-2.5 border-b border-border bg-surface-inset flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={() => setShowTextView((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-secondary hover:text-ink px-2.5 py-1.5 rounded-md hover:bg-surface transition-colors cursor-pointer"
+                >
+                  {showTextView ? <FileText className="w-3.5 h-3.5" /> : <AlignLeft className="w-3.5 h-3.5" />}
+                  {showTextView ? 'Show PDF' : 'Show extracted text'}
+                </button>
               </div>
             )}
+            <div className="flex-1 min-h-0 flex justify-center bg-surface-inset">
+              {pdfUrl && !showTextView ? (
+                <iframe
+                  src={pdfUrl}
+                  title={document?.title || 'PDF viewer'}
+                  className="w-full max-w-[960px] h-full border-none bg-[#23262d]"
+                />
+              ) : (
+                <div className="w-full max-w-[740px] mx-auto px-6 py-10 overflow-y-auto">
+                  {document?.content ? (
+                    <div className="space-y-5">
+                      {document.content.split('\n\n').map((paragraph, i) =>
+                        paragraph.trim() ? (
+                          <p key={i} className="text-[15px] leading-[1.8] text-ink-secondary">
+                            {paragraph}
+                          </p>
+                        ) : null
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-ink-muted text-center py-16">No extracted text available.</p>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         );
       case STUDY_TABS.NOTES:
         return (
           <SmartNotesTab
+            key={`notes-${documentId}-${notes?._id || 'empty'}`}
             documentId={documentId}
             notes={notes}
             onNotesUpdate={handleNotesUpdate}
@@ -159,6 +178,7 @@ export default function StudyRoomPage() {
       case STUDY_TABS.FLASHCARDS:
         return (
           <FlashcardsTab
+            key={`cards-${documentId}-${flashcardsVersion}`}
             documentId={documentId}
             cards={flashcards}
             onCardsUpdate={handleFlashcardsUpdate}
@@ -167,6 +187,7 @@ export default function StudyRoomPage() {
       case STUDY_TABS.QUIZ:
         return (
           <QuizTab
+            key={`quiz-${documentId}-${quiz?._id || 'empty'}`}
             documentId={documentId}
             quiz={quiz}
             onQuizUpdate={handleQuizUpdate}
@@ -189,7 +210,7 @@ export default function StudyRoomPage() {
 
   if (loading) {
     return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 'calc(100vh - 64px)' }}>
+      <div className="flex items-center justify-center h-[calc(100vh-4rem)]">
         <LoadingSpinner size="lg" text="Loading document..." />
       </div>
     );
@@ -197,129 +218,75 @@ export default function StudyRoomPage() {
 
   if (error) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: 'calc(100vh - 64px)', gap: 20 }}>
-        <p style={{ color: 'var(--color-text-secondary)' }}>{error}</p>
-        <button
-          onClick={() => navigate('/dashboard')}
-          style={{
-            padding: '10px 20px',
-            background: 'rgba(12, 18, 32, 0.8)',
-            border: '1px solid rgba(120, 160, 255, 0.12)',
-            borderRadius: 12,
-            color: '#7efff5',
-            fontSize: 14,
-            fontWeight: 500,
-            cursor: 'pointer',
-          }}
-        >
-          Back to Dashboard
+      <div className="flex flex-col items-center justify-center h-[calc(100vh-4rem)] gap-4 px-6 text-center">
+        <p className="text-sm text-ink-secondary">{error}</p>
+        <button type="button" onClick={() => navigate('/dashboard')} className="btn-ghost">
+          <ArrowLeft className="w-4 h-4" />
+          Back to dashboard
         </button>
       </div>
     );
   }
 
   return (
-    <PageTransition style={{ height: 'calc(100vh - 64px)', display: 'flex', flexDirection: 'column' }}>
-      {/* Top bar */}
-      <div style={{
-        height: 56,
-        borderBottom: '1px solid rgba(120, 160, 255, 0.12)',
-        display: 'flex',
-        alignItems: 'center',
-        padding: '0 24px',
-        gap: 16,
-        background: 'rgba(10, 15, 30, 0.5)',
-        backdropFilter: 'blur(8px)',
-        flexShrink: 0,
-      }}>
-        <motion.button
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
+    <PageTransition className="h-[calc(100vh-4rem)] flex flex-col">
+      {/* Document Header */}
+      <div className="h-14 border-b border-border bg-bg px-4 sm:px-6 flex items-center gap-3 shrink-0">
+        <button
+          type="button"
           onClick={() => navigate('/dashboard')}
-          style={{ padding: 8, borderRadius: 12, background: 'none', border: 'none', color: 'var(--color-muted)', cursor: 'pointer' }}
+          aria-label="Back to dashboard"
+          className="p-2 rounded-lg text-ink-secondary hover:text-ink hover:bg-surface transition-colors cursor-pointer shrink-0"
         >
-          <ArrowLeft style={{ width: 16, height: 16 }} />
-        </motion.button>
+          <ArrowLeft className="w-4 h-4" />
+        </button>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-          <FileText style={{ width: 16, height: 16, color: '#7efff5', flexShrink: 0 }} />
-          <h1 style={{
-            fontSize: 14, fontWeight: 600, color: 'var(--color-text)',
-            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-          }}>
-            {document?.title || 'Untitled'}
+        <div className="flex items-center gap-2.5 min-w-0">
+          <FileText className="w-4 h-4 text-accent shrink-0" />
+          <h1 className="text-sm font-semibold text-ink truncate">
+            {document?.title || 'Untitled document'}
           </h1>
         </div>
 
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 16, fontSize: 12, color: 'var(--color-muted)' }}>
-          {document?.pageCount && (
-            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Hash style={{ width: 12, height: 12 }} /> {document.pageCount} pages
-            </span>
-          )}
-          {document?.content && (
-            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Type style={{ width: 12, height: 12 }} /> {Math.round(document.content.split(/\s+/).length / 1000)}k words
-            </span>
-          )}
+        <div className="ml-auto hidden sm:flex items-center gap-3 text-xs font-mono text-ink-muted shrink-0">
+          {document?.pageCount && <span>{document.pageCount} pages</span>}
+          {document?.pageCount && wordCount && <span className="text-border-strong">&middot;</span>}
+          {wordCount && <span>{wordCount}</span>}
         </div>
       </div>
 
-      {/* Tab bar */}
-      <div style={{
-        display: 'flex',
-        borderBottom: '1px solid rgba(120, 160, 255, 0.12)',
-        background: 'rgba(10, 15, 30, 0.3)',
-        padding: '0 24px',
-        justifyContent: 'center',
-        flexShrink: 0,
-      }}>
+      {/* Tab Bar */}
+      <nav
+        aria-label="Study modes"
+        className="border-b border-border bg-bg px-2 sm:px-6 flex items-center sm:justify-center overflow-x-auto shrink-0"
+      >
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
             <button
               key={tab.id}
+              type="button"
               onClick={() => setActiveTab(tab.id)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                padding: '12px 20px',
-                position: 'relative',
-                transition: 'all 0.2s',
-                background: 'transparent',
-                border: 'none',
-                color: isActive ? tab.color : 'var(--color-muted)',
-                cursor: 'pointer',
-                fontSize: 13,
-                fontWeight: 500,
-                fontFamily: 'var(--font-body)',
-              }}
+              className={`relative flex items-center gap-2 px-4 py-3 text-sm font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                isActive ? 'text-ink' : 'text-ink-muted hover:text-ink-secondary'
+              }`}
             >
-              <tab.icon style={{ width: 15, height: 15 }} />
+              <tab.icon className={`w-4 h-4 ${isActive ? 'text-accent' : ''}`} />
               <span>{tab.label}</span>
               {isActive && (
                 <motion.div
                   layoutId="study-tab-indicator"
-                  style={{
-                    position: 'absolute',
-                    bottom: 0,
-                    left: 8,
-                    right: 8,
-                    height: 2,
-                    background: tab.color,
-                    borderRadius: 2,
-                  }}
-                  transition={{ type: 'spring', stiffness: 500, damping: 30 }}
+                  className="absolute bottom-0 inset-x-2 h-[2px] bg-accent rounded-t-full"
+                  transition={{ type: 'spring', stiffness: 450, damping: 34 }}
                 />
               )}
             </button>
           );
         })}
-      </div>
+      </nav>
 
-      {/* Content area */}
-      <div style={{ flex: 1, overflowY: 'auto' }}>
+      {/* Active View */}
+      <div className="flex-1 min-h-0 overflow-y-auto">
         {renderContent()}
       </div>
     </PageTransition>

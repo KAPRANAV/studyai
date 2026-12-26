@@ -1,64 +1,47 @@
-import { motion } from 'framer-motion';
-import { FileText, Brain, Target, Clock } from 'lucide-react';
-import GlowCard from '@/components/common/GlowCard';
+import { useMemo } from 'react';
+import { FileText, Clock, Brain, Target } from 'lucide-react';
 
-const stats = [
-  { key: 'totalDocuments', label: 'Documents', icon: FileText, color: '#7efff5', bg: 'rgba(126, 255, 245, 0.1)' },
-  { key: 'totalSessions', label: 'Study Sessions', icon: Clock, color: '#a78bfa', bg: 'rgba(167, 139, 250, 0.1)' },
-  { key: 'quizzesTaken', label: 'Quizzes Taken', icon: Brain, color: '#fb7185', bg: 'rgba(251, 113, 133, 0.1)' },
-  { key: 'avgScore', label: 'Avg Score', icon: Target, color: '#34d399', bg: 'rgba(52, 211, 153, 0.1)' },
+const statDefs = [
+  { key: 'totalDocuments', label: 'Documents', icon: FileText },
+  { key: 'totalSessions', label: 'Study sessions', icon: Clock },
+  { key: 'quizzesTaken', label: 'Quizzes taken', icon: Brain },
+  { key: 'avgScore', label: 'Average score', icon: Target },
 ];
 
 export default function StatsOverview({ progress, documentCount }) {
-  const quizScores = progress?.quizScores || [];
-  const avgScore = quizScores.length > 0
-    ? Math.round(quizScores.reduce((a, b) => a + (b.score / b.total * 100), 0) / quizScores.length)
-    : 0;
+  const values = useMemo(() => {
+    const quizScores = progress?.quizScores || [];
+    const avgScore = quizScores.length > 0
+      ? Math.round(quizScores.reduce((sum, q) => sum + (q.total ? (q.score / q.total) * 100 : 0), 0) / quizScores.length)
+      : 0;
 
-  const values = {
-    totalDocuments: documentCount || progress?.totalDocuments || 0,
-    totalSessions: progress?.totalSessions || 0,
-    quizzesTaken: quizScores.length,
-    avgScore: `${avgScore}%`,
-  };
+    return {
+      totalDocuments: documentCount,
+      totalSessions: progress?.totalSessions || 0,
+      quizzesTaken: quizScores.length,
+      avgScore: quizScores.length > 0 ? `${avgScore}%` : '—',
+    };
+  }, [progress, documentCount]);
 
   return (
-    <>
-      {stats.map((stat, i) => (
-        <motion.div
-          key={stat.key}
-          data-animate
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 * i }}
-        >
-          <GlowCard style={{ padding: 20 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-              <div style={{
-                padding: 12,
-                borderRadius: 12,
-                background: stat.bg,
-              }}>
-                <stat.icon style={{ width: 20, height: 20, color: stat.color }} />
-              </div>
-              <div>
-                <p style={{
-                  fontSize: 24,
-                  fontFamily: 'var(--font-heading)',
-                  fontWeight: 800,
-                  color: 'var(--color-text)',
-                  lineHeight: 1,
-                }}>
-                  {values[stat.key]}
-                </p>
-                <p style={{ fontSize: 12, color: 'var(--color-text-secondary)', marginTop: 4 }}>
-                  {stat.label}
-                </p>
-              </div>
+    <section
+      aria-label="Study metrics"
+      className="grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-border surface-card overflow-hidden"
+    >
+      {statDefs.map((stat) => {
+        const StatIcon = stat.icon;
+        return (
+          <div key={stat.key} className="p-5 sm:px-6 flex flex-col gap-3">
+            <div className="flex items-center justify-between text-ink-muted">
+              <span className="text-xs font-medium">{stat.label}</span>
+              <StatIcon className="w-4 h-4 opacity-80" />
             </div>
-          </GlowCard>
-        </motion.div>
-      ))}
-    </>
+            <p className="font-mono text-2xl sm:text-3xl font-medium text-ink tracking-tight">
+              {values[stat.key]}
+            </p>
+          </div>
+        );
+      })}
+    </section>
   );
 }

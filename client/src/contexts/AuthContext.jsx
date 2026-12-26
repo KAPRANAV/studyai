@@ -7,22 +7,29 @@ const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => Boolean(localStorage.getItem('token')));
   const navigate = useNavigate();
 
   useEffect(() => {
     const token = localStorage.getItem('token');
-    if (token) {
-      api.get('/auth/me')
-        .then(res => setUser(res.data.user))
-        .catch(() => {
-          localStorage.removeItem('token');
-          localStorage.removeItem('user');
-        })
-        .finally(() => setLoading(false));
-    } else {
-      setLoading(false);
-    }
+    if (!token) return;
+
+    let cancelled = false;
+    api.get('/auth/me')
+      .then((res) => {
+        if (!cancelled) setUser(res.data.user);
+      })
+      .catch(() => {
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const login = useCallback(async (email, password) => {
@@ -30,12 +37,11 @@ export function AuthProvider({ children }) {
       const res = await api.post('/auth/login', { email, password });
       localStorage.setItem('token', res.data.token);
       setUser(res.data.user);
-      toast.success('Welcome back!');
+      toast.success('Welcome back');
       navigate('/dashboard');
       return res.data;
     } catch (error) {
-      const msg = error.response?.data?.message || 'Login failed';
-      toast.error(msg);
+      toast.error(error.response?.data?.message || 'Login failed');
       throw error;
     }
   }, [navigate]);
@@ -45,12 +51,11 @@ export function AuthProvider({ children }) {
       const res = await api.post('/auth/register', { name, email, password });
       localStorage.setItem('token', res.data.token);
       setUser(res.data.user);
-      toast.success('Account created!');
+      toast.success('Account created');
       navigate('/dashboard');
       return res.data;
     } catch (error) {
-      const msg = error.response?.data?.message || 'Registration failed';
-      toast.error(msg);
+      toast.error(error.response?.data?.message || 'Registration failed');
       throw error;
     }
   }, [navigate]);
@@ -59,7 +64,7 @@ export function AuthProvider({ children }) {
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     setUser(null);
-    toast.success('Logged out');
+    toast.success('Signed out');
     navigate('/auth');
   }, [navigate]);
 
@@ -70,6 +75,7 @@ export function AuthProvider({ children }) {
   );
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const context = useContext(AuthContext);
   if (!context) throw new Error('useAuth must be used within AuthProvider');

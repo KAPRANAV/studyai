@@ -1,190 +1,265 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { Sparkles, CheckCircle2, XCircle, Trophy, RotateCcw, Loader2, Brain, ArrowRight } from 'lucide-react';
 import { useAI } from '@/hooks/useAI';
 import { useQuiz } from '@/hooks/useQuiz';
-import { Sparkles, CheckCircle, XCircle, Trophy, RotateCcw, Loader2, Brain } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 export default function QuizTab({ documentId, quiz, onQuizUpdate }) {
   const { generateQuiz, loading: generating } = useAI();
-  const { submitQuiz } = useQuiz();
+  const { submitQuiz, submitting } = useQuiz();
   const [currentQ, setCurrentQ] = useState(0);
   const [answers, setAnswers] = useState([]);
   const [selectedAnswer, setSelectedAnswer] = useState(null);
   const [showFeedback, setShowFeedback] = useState(false);
   const [result, setResult] = useState(null);
+  const pendingAnswersRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      pendingAnswersRef.current = null;
+    };
+  }, []);
 
   const handleGenerate = async () => {
     try {
       const q = await generateQuiz(documentId, 10);
-      onQuizUpdate(q);
       setCurrentQ(0);
       setAnswers([]);
       setSelectedAnswer(null);
       setShowFeedback(false);
       setResult(null);
+      onQuizUpdate(q);
     } catch {
-      // handled in hook
+      // Toast handled in hook
     }
   };
 
-  const handleAnswer = (answerIdx) => {
-    if (showFeedback) return;
-    setSelectedAnswer(answerIdx);
-    setShowFeedback(true);
-
-    const newAnswers = [...answers, answerIdx];
-    setAnswers(newAnswers);
-
-    setTimeout(() => {
-      if (currentQ < quiz.questions.length - 1) {
-        setCurrentQ(prev => prev + 1);
-        setSelectedAnswer(null);
-        setShowFeedback(false);
-      } else {
-        finishQuiz(newAnswers);
-      }
-    }, 2000);
-  };
-
-  const finishQuiz = async (finalAnswers) => {
+  const finishQuiz = useCallback(async (finalAnswers) => {
     try {
       const res = await submitQuiz(quiz._id, finalAnswers);
       setResult(res);
       if (res.percentage >= 70) {
-        confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 }, colors: ['#7efff5', '#a78bfa', '#fb7185', '#34d399'] });
+        confetti({
+          particleCount: 80,
+          spread: 65,
+          origin: { y: 0.6 },
+          colors: ['#5ec9ba', '#e8edf4', '#d9a45c'],
+        });
       }
     } catch {
       let score = 0;
       finalAnswers.forEach((a, i) => {
         if (a === quiz.questions[i].correctIndex) score++;
       });
-      setResult({ score, total: quiz.questions.length, percentage: Math.round((score / quiz.questions.length) * 100) });
+      setResult({
+        score,
+        total: quiz.questions.length,
+        percentage: Math.round((score / quiz.questions.length) * 100),
+      });
+    }
+  }, [quiz, submitQuiz]);
+
+  const handleAnswer = (answerIdx) => {
+    if (showFeedback || submitting) return;
+    setSelectedAnswer(answerIdx);
+    setShowFeedback(true);
+    const newAnswers = [...answers, answerIdx];
+    setAnswers(newAnswers);
+    pendingAnswersRef.current = newAnswers;
+  };
+
+  const handleNext = () => {
+    if (submitting) return;
+    const latestAnswers = pendingAnswersRef.current || answers;
+    if (currentQ < quiz.questions.length - 1) {
+      setCurrentQ((prev) => prev + 1);
+      setSelectedAnswer(null);
+      setShowFeedback(false);
+    } else {
+      finishQuiz(latestAnswers);
     }
   };
 
   if (generating) {
     return (
-      <div style={{ maxWidth: 700, margin: '0 auto', padding: '32px 24px', display: 'flex', flexDirection: 'column', gap: 20 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#7efff5' }}>
-          <Loader2 style={{ width: 20, height: 20 }} className="animate-spin" />
-          <span style={{ fontSize: 14, fontWeight: 500 }}>Creating quiz questions...</span>
+      <div className="max-w-[680px] mx-auto px-5 py-10 space-y-4">
+        <div className="flex items-center gap-2.5 text-sm text-accent font-medium">
+          <Loader2 className="w-4 h-4 animate-spin" />
+          Creating quiz questions...
         </div>
-        {[1, 2, 3, 4].map(i => <div key={i} className="skeleton" style={{ height: 56, width: '100%', borderRadius: 12 }} />)}
+        {[1, 2, 3, 4].map((i) => (
+          <div key={i} className="skeleton h-14 w-full rounded-xl" />
+        ))}
       </div>
     );
   }
 
   if (!quiz) {
     return (
-      <div style={{
-        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-        minHeight: 400, padding: '48px 32px', textAlign: 'center',
-      }}>
-        <Brain style={{ width: 48, height: 48, color: '#7efff5', marginBottom: 20 }} />
-        <h3 style={{ fontSize: 18, fontFamily: 'var(--font-heading)', fontWeight: 700, color: 'var(--color-text)', marginBottom: 8 }}>Quiz Mode</h3>
-        <p style={{ fontSize: 14, color: 'var(--color-text-secondary)', marginBottom: 28, lineHeight: 1.6 }}>
-          Test your knowledge with AI-generated questions
+      <div className="flex flex-col items-center justify-center min-h-[420px] px-6 py-12 text-center">
+        <div className="w-12 h-12 rounded-xl bg-accent-soft border border-accent-border/60 flex items-center justify-center mb-5">
+          <Brain className="w-5 h-5 text-accent" />
+        </div>
+        <h2 className="font-display text-2xl font-medium text-ink mb-2">Practice quiz</h2>
+        <p className="text-sm text-ink-secondary max-w-sm mb-7">
+          Test comprehension with 10 multiple-choice questions and explanations drawn from your PDF.
         </p>
-        <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} onClick={handleGenerate}
-          style={{ padding: '12px 24px', background: 'rgba(126, 255, 245, 0.1)', border: '1px solid rgba(126, 255, 245, 0.2)',
-            borderRadius: 12, color: '#7efff5', fontSize: 14, fontWeight: 500, cursor: 'pointer',
-            display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Sparkles style={{ width: 16, height: 16 }} /> Start Quiz
-        </motion.button>
+        <button type="button" onClick={handleGenerate} className="btn-accent">
+          <Sparkles className="w-4 h-4" />
+          Start quiz
+        </button>
       </div>
     );
   }
 
   if (result) {
+    const passed = result.percentage >= 70;
     return (
-      <div style={{
-        display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-        minHeight: 400, padding: '48px 32px', textAlign: 'center',
-      }}>
-        <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', delay: 0.2 }}>
-          <Trophy style={{ width: 64, height: 64, marginBottom: 20, color: result.percentage >= 70 ? '#34d399' : '#fb7185' }} />
-        </motion.div>
-        <h2 style={{ fontSize: 36, fontFamily: 'var(--font-heading)', fontWeight: 800, color: 'var(--color-text)', marginBottom: 8 }}>{result.percentage}%</h2>
-        <p style={{ color: 'var(--color-text-secondary)', marginBottom: 6 }}>{result.score} out of {result.total} correct</p>
-        <p style={{ fontSize: 14, color: 'var(--color-muted)', marginBottom: 36 }}>
-          {result.percentage >= 90 ? 'Outstanding!' : result.percentage >= 70 ? 'Great job!' : result.percentage >= 50 ? 'Keep practicing!' : 'Review the material and try again'}
-        </p>
-        <motion.button whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }} onClick={handleGenerate}
-          style={{ padding: '12px 24px', background: 'rgba(167, 139, 250, 0.1)', border: '1px solid rgba(167, 139, 250, 0.2)',
-            borderRadius: 12, color: '#a78bfa', fontSize: 14, fontWeight: 500, cursor: 'pointer',
-            display: 'flex', alignItems: 'center', gap: 10 }}>
-          <RotateCcw style={{ width: 16, height: 16 }} /> Try Again
-        </motion.button>
+      <div className="max-w-[640px] mx-auto px-6 py-14 text-center space-y-6">
+        <div className={`w-14 h-14 rounded-2xl mx-auto flex items-center justify-center ${
+          passed ? 'bg-success-soft text-success' : 'bg-danger-soft text-danger'
+        }`}>
+          <Trophy className="w-7 h-7" />
+        </div>
+
+        <div className="space-y-1.5">
+          <p className="font-mono text-5xl font-medium text-ink">{result.percentage}%</p>
+          <p className="text-sm text-ink-secondary">
+            {result.score} of {result.total} correct
+          </p>
+          <p className="text-sm text-ink-muted pt-1">
+            {result.percentage >= 90
+              ? 'Strong mastery of this material.'
+              : result.percentage >= 70
+                ? 'Solid work. Review missed items to lock them in.'
+                : 'Revisit the notes or flashcards and try again.'}
+          </p>
+        </div>
+
+        <div className="flex items-center justify-center gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => {
+              setCurrentQ(0);
+              setAnswers([]);
+              setSelectedAnswer(null);
+              setShowFeedback(false);
+              setResult(null);
+            }}
+            className="btn-ghost"
+          >
+            Retake same quiz
+          </button>
+          <button type="button" onClick={handleGenerate} className="btn-accent">
+            <RotateCcw className="w-4 h-4" />
+            New quiz
+          </button>
+        </div>
       </div>
     );
   }
 
   const question = quiz.questions[currentQ];
   const isCorrect = selectedAnswer === question.correctIndex;
-
-  const getOptionStyle = (idx) => {
-    let bg = 'rgba(12, 18, 32, 0.5)';
-    let border = '1px solid rgba(120, 160, 255, 0.12)';
-    if (showFeedback) {
-      if (idx === question.correctIndex) { bg = 'rgba(52, 211, 153, 0.05)'; border = '1px solid rgba(52, 211, 153, 0.4)'; }
-      else if (idx === selectedAnswer && !isCorrect) { bg = 'rgba(251, 113, 133, 0.05)'; border = '1px solid rgba(251, 113, 133, 0.4)'; }
-    } else if (selectedAnswer === idx) { bg = 'rgba(126, 255, 245, 0.05)'; border = '1px solid rgba(126, 255, 245, 0.4)'; }
-    return { background: bg, border };
-  };
+  const correctSoFar = answers.filter((a, i) => a === quiz.questions[i]?.correctIndex).length;
+  const progressPct = ((currentQ + 1) / quiz.questions.length) * 100;
 
   return (
-    <div style={{ maxWidth: 700, margin: '0 auto', padding: '32px 24px', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-        <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--color-muted)' }}>
+    <div className="max-w-[680px] mx-auto px-5 sm:px-6 py-10">
+      <div className="flex items-center justify-between font-mono text-xs mb-3">
+        <span className="text-ink-muted">
           Question {currentQ + 1} of {quiz.questions.length}
         </span>
-        <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: '#7efff5' }}>
-          {answers.filter((a, i) => a === quiz.questions[i]?.correctIndex).length} correct
-        </span>
-      </div>
-      <div style={{ height: 4, background: 'rgba(12, 18, 32, 0.8)', borderRadius: 4, marginBottom: 32, overflow: 'hidden' }}>
-        <motion.div style={{ height: '100%', background: 'linear-gradient(to right, #7efff5, #a78bfa)', borderRadius: 4 }}
-          animate={{ width: `${((currentQ + 1) / quiz.questions.length) * 100}%` }} />
+        <span className="text-accent">{correctSoFar} correct</span>
       </div>
 
-      <div style={{ marginBottom: 28 }}>
-        <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--color-text)', lineHeight: 1.7 }}>{question.question}</h3>
+      <div className="h-1 bg-surface rounded-full overflow-hidden mb-9">
+        <motion.div
+          className="h-full bg-accent rounded-full"
+          animate={{ width: `${progressPct}%` }}
+          transition={{ duration: 0.25, ease: 'easeOut' }}
+        />
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <h2 className="text-lg font-semibold text-ink leading-relaxed mb-6">
+        {question.question}
+      </h2>
+
+      <div className="space-y-3">
         {question.options.map((option, idx) => {
-          const optStyle = getOptionStyle(idx);
+          let stateClasses = 'bg-surface border-border hover:bg-surface-hover hover:border-border-strong';
+          if (showFeedback) {
+            if (idx === question.correctIndex) {
+              stateClasses = 'bg-success-soft border-success/50';
+            } else if (idx === selectedAnswer && !isCorrect) {
+              stateClasses = 'bg-danger-soft border-danger/50';
+            } else {
+              stateClasses = 'bg-surface/60 border-border opacity-60';
+            }
+          }
+
           return (
-            <motion.button key={idx}
-              whileHover={!showFeedback ? { scale: 1.01 } : {}} whileTap={!showFeedback ? { scale: 0.99 } : {}}
-              onClick={() => handleAnswer(idx)} disabled={showFeedback}
-              style={{
-                width: '100%', padding: 16, borderRadius: 12, background: optStyle.background, border: optStyle.border,
-                textAlign: 'left', display: 'flex', alignItems: 'center', gap: 14,
-                cursor: showFeedback ? 'default' : 'pointer', transition: 'all 0.2s',
-              }}>
-              <span style={{
-                width: 28, height: 28, borderRadius: 8, background: 'rgba(10, 15, 30, 0.8)',
-                border: '1px solid rgba(120, 160, 255, 0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--color-muted)', flexShrink: 0,
-              }}>
+            <button
+              key={idx}
+              type="button"
+              onClick={() => handleAnswer(idx)}
+              disabled={showFeedback}
+              className={`w-full px-4 py-3.5 rounded-xl border text-left flex items-center gap-3.5 transition-colors ${
+                showFeedback ? 'cursor-default' : 'cursor-pointer'
+              } ${stateClasses}`}
+            >
+              <span className="w-7 h-7 rounded-md bg-surface-inset border border-border flex items-center justify-center text-xs font-mono text-ink-muted shrink-0">
                 {String.fromCharCode(65 + idx)}
               </span>
-              <span style={{ fontSize: 14, color: 'var(--color-text)', flex: 1 }}>{option}</span>
-              {showFeedback && idx === question.correctIndex && <CheckCircle style={{ width: 20, height: 20, color: '#34d399', flexShrink: 0 }} />}
-              {showFeedback && idx === selectedAnswer && !isCorrect && <XCircle style={{ width: 20, height: 20, color: '#fb7185', flexShrink: 0 }} />}
-            </motion.button>
+              <span className="text-sm text-ink flex-1 leading-snug">{option}</span>
+              {showFeedback && idx === question.correctIndex && (
+                <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
+              )}
+              {showFeedback && idx === selectedAnswer && !isCorrect && (
+                <XCircle className="w-4 h-4 text-danger shrink-0" />
+              )}
+            </button>
           );
         })}
       </div>
 
       <AnimatePresence>
-        {showFeedback && question.explanation && (
-          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
-            style={{ marginTop: 24, padding: 20, borderRadius: 12, background: 'rgba(167, 139, 250, 0.05)', border: '1px solid rgba(167, 139, 250, 0.2)' }}>
-            <p style={{ fontSize: 11, fontFamily: 'var(--font-mono)', color: '#a78bfa', marginBottom: 6 }}>Explanation</p>
-            <p style={{ fontSize: 14, color: 'var(--color-text-secondary)', lineHeight: 1.7 }}>{question.explanation}</p>
+        {showFeedback && (
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.18 }}
+            className="mt-6 space-y-5"
+          >
+            {question.explanation && (
+              <div className="surface-card p-4 border-l-2 border-l-accent">
+                <p className="font-mono text-[11px] uppercase tracking-widest text-accent mb-1.5">
+                  Explanation
+                </p>
+                <p className="text-sm text-ink-secondary leading-relaxed">
+                  {question.explanation}
+                </p>
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={handleNext}
+                disabled={submitting}
+                className="btn-accent"
+              >
+                {submitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <>
+                    {currentQ < quiz.questions.length - 1 ? 'Next question' : 'Finish quiz'}
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

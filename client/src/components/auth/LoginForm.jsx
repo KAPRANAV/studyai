@@ -15,7 +15,7 @@ export default function LoginForm({ onSwitch }) {
     try {
       await login(email, password);
     } catch {
-      // Error handled in context
+      // Toast handled in AuthContext
     } finally {
       setLoading(false);
     }
@@ -23,90 +23,71 @@ export default function LoginForm({ onSwitch }) {
 
   return (
     <motion.form
-      initial={{ opacity: 0, x: -20 }}
+      initial={{ opacity: 0, x: -12 }}
       animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: 20 }}
-      transition={{ duration: 0.3 }}
+      exit={{ opacity: 0, x: 12 }}
+      transition={{ duration: 0.2, ease: 'easeOut' }}
       onSubmit={handleSubmit}
+      className="space-y-6"
     >
-      <div style={{ textAlign: 'center', marginBottom: 32 }}>
-        <h2 className="text-gradient" style={{
-          fontSize: 26,
-          fontFamily: 'var(--font-heading)',
-          fontWeight: 800,
-          marginBottom: 8,
-        }}>
-          Welcome Back
-        </h2>
-        <p style={{ color: 'var(--color-text-secondary)', fontSize: 14 }}>
-          Sign in to continue your learning journey
-        </p>
+      <div className="space-y-1.5">
+        <h2 className="font-display text-3xl font-medium text-ink">Welcome back</h2>
+        <p className="text-sm text-ink-secondary">Sign in to continue studying.</p>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginBottom: 28 }}>
-        <div style={{ position: 'relative' }}>
-          <Mail className="form-icon" />
-          <input
-            type="email"
-            placeholder="Email address"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-            className="form-input"
-          />
-        </div>
+      <div className="space-y-3.5">
+        <label className="block">
+          <span className="block text-xs font-medium text-ink-secondary mb-1.5">Email</span>
+          <div className="relative">
+            <Mail className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="email"
+              placeholder="you@example.com"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+              className="form-input"
+            />
+          </div>
+        </label>
 
-        <div style={{ position: 'relative' }}>
-          <Lock className="form-icon" />
-          <input
-            type="password"
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            minLength={6}
-            className="form-input"
-          />
-        </div>
+        <label className="block">
+          <span className="block text-xs font-medium text-ink-secondary mb-1.5">Password</span>
+          <div className="relative">
+            <Lock className="w-4 h-4 text-ink-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="password"
+              placeholder="Enter your password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              minLength={6}
+              className="form-input"
+            />
+          </div>
+        </label>
       </div>
 
-      <motion.button
-        type="submit"
-        disabled={loading}
-        whileHover={{ scale: 1.01 }}
-        whileTap={{ scale: 0.99 }}
-        className="btn-primary"
-      >
+      <button type="submit" disabled={loading} className="btn-accent w-full py-2.5">
         {loading ? (
-          <Loader2 style={{ width: 18, height: 18 }} className="animate-spin" />
+          <Loader2 className="w-4 h-4 animate-spin" />
         ) : (
           <>
-            Sign In <ArrowRight style={{ width: 16, height: 16 }} />
+            Sign in <ArrowRight className="w-4 h-4" />
           </>
         )}
-      </motion.button>
+      </button>
 
-      <p style={{
-        textAlign: 'center',
-        fontSize: 14,
-        color: 'var(--color-text-secondary)',
-        marginTop: 24,
-      }}>
-        Don&apos;t have an account?{' '}
+      <p className="text-center text-sm text-ink-secondary">
+        New to StudyAI?{' '}
         <button
           type="button"
           onClick={onSwitch}
-          style={{
-            color: 'var(--color-mint)',
-            fontWeight: 500,
-            background: 'none',
-            border: 'none',
-            cursor: 'pointer',
-            fontFamily: 'inherit',
-            fontSize: 'inherit',
-          }}
+          className="text-accent hover:text-accent-hover font-medium cursor-pointer bg-transparent border-none p-0"
         >
-          Sign up
+          Create an account
         </button>
       </p>
     </motion.form>

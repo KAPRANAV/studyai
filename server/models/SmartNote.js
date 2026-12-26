@@ -37,4 +37,6 @@ const smartNoteSchema = new mongoose.Schema({
   },
 }, { timestamps: true });
 
+smartNoteSchema.index({ userId: 1, documentId: 1 }, { unique: true });
+
 module.exports = mongoose.model('SmartNote', smartNoteSchema);

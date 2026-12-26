@@ -1,13 +1,24 @@
+import { lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from '@/contexts/AuthContext';
 import AppLayout from '@/components/layout/AppLayout';
-import AuthPage from '@/pages/AuthPage';
-import DashboardPage from '@/pages/DashboardPage';
-import StudyRoomPage from '@/pages/StudyRoomPage';
-import NotFoundPage from '@/pages/NotFoundPage';
 import ProtectedRoute from '@/components/common/ProtectedRoute';
+import LoadingSpinner from '@/components/common/LoadingSpinner';
+
+const AuthPage = lazy(() => import('@/pages/AuthPage'));
+const DashboardPage = lazy(() => import('@/pages/DashboardPage'));
+const StudyRoomPage = lazy(() => import('@/pages/StudyRoomPage'));
+const NotFoundPage = lazy(() => import('@/pages/NotFoundPage'));
+
+function RouteFallback() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-bg">
+      <LoadingSpinner size="lg" />
+    </div>
+  );
+}
 
 function App() {
   const location = useLocation();
@@ -19,22 +30,23 @@ function App() {
         toastOptions={{
           duration: 3000,
           style: {
-            background: '#0c1220',
-            color: '#e2e8f8',
-            border: '1px solid rgba(120,160,255,0.1)',
-            borderRadius: '12px',
-            fontSize: '14px',
-            fontFamily: 'Outfit, sans-serif',
+            background: 'oklch(0.2 0.012 255)',
+            color: 'oklch(0.955 0.006 250)',
+            border: '1px solid oklch(1 0 0 / 0.12)',
+            borderRadius: '10px',
+            fontSize: '13.5px',
+            fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
+            boxShadow: '0 8px 30px oklch(0 0 0 / 0.35)',
           },
           success: {
-            iconTheme: { primary: '#7efff5', secondary: '#0c1220' },
+            iconTheme: { primary: '#5ec9ba', secondary: '#14171d' },
           },
           error: {
-            iconTheme: { primary: '#fb7185', secondary: '#0c1220' },
+            iconTheme: { primary: '#e07a7a', secondary: '#14171d' },
           },
         }}
       />
-      <div className="film-grain">
+      <Suspense fallback={<RouteFallback />}>
         <AnimatePresence mode="wait">
           <Routes location={location} key={location.pathname}>
             <Route path="/auth" element={<AuthPage />} />
@@ -48,7 +60,7 @@ function App() {
             <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </AnimatePresence>
-      </div>
+      </Suspense>
     </AuthProvider>
   );
 }

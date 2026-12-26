@@ -12,7 +12,7 @@ export function useProgress() {
       const res = await api.get('/progress');
       setProgress(res.data.progress);
       return res.data.progress;
-    } catch (error) {
+    } catch {
       toast.error('Failed to load progress');
     } finally {
       setLoading(false);
@@ -23,8 +23,8 @@ export function useProgress() {
     try {
       const res = await api.put('/progress/session', { documentId });
       setProgress(res.data.progress);
-    } catch (error) {
-      // Silent fail for session tracking
+    } catch {
+      // Non-blocking session tracking
     }
   }, []);
 

@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useDocuments } from '@/hooks/useDocuments';
@@ -8,9 +8,7 @@ import StatsOverview from '@/components/dashboard/StatsOverview';
 import RecentDocuments from '@/components/dashboard/RecentDocuments';
 import StudyChart from '@/components/dashboard/StudyChart';
 import UploadModal from '@/components/dashboard/UploadModal';
-import ParticleBackground from '@/components/three/ParticleBackground';
 import PageTransition from '@/components/common/PageTransition';
-import gsap from 'gsap';
 
 export default function DashboardPage() {
   const { user } = useAuth();
@@ -18,63 +16,43 @@ export default function DashboardPage() {
   const { progress, fetchProgress } = useProgress();
   const [showUpload, setShowUpload] = useState(false);
   const navigate = useNavigate();
-  const containerRef = useRef(null);
 
   useEffect(() => {
     fetchDocuments();
     fetchProgress();
   }, [fetchDocuments, fetchProgress]);
 
-  useEffect(() => {
-    if (!containerRef.current) return;
-    const cards = containerRef.current.querySelectorAll('[data-animate]');
-    gsap.fromTo(cards,
-      { opacity: 0, y: 30 },
-      { opacity: 1, y: 0, duration: 0.6, stagger: 0.1, ease: 'power3.out', delay: 0.2 }
-    );
-  }, [documents, progress]);
-
-  const handleUploadClose = (doc) => {
+  const handleUploadClose = useCallback((doc) => {
     setShowUpload(false);
     if (doc?._id) {
       navigate(`/study/${doc._id}`);
     }
-  };
+  }, [navigate]);
+
+  const handleDelete = useCallback(async (id) => {
+    await deleteDocument(id);
+    fetchProgress();
+  }, [deleteDocument, fetchProgress]);
 
   return (
     <PageTransition>
-      <ParticleBackground />
-      <div ref={containerRef} className="relative z-10" style={{
-        padding: '32px 32px',
-        maxWidth: 1400,
-        margin: '0 auto',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 24,
-      }}>
-        <div data-animate>
-          <WelcomeCard user={user} progress={progress} />
-        </div>
+      <div className="max-w-[1280px] mx-auto px-5 sm:px-8 py-10 space-y-10">
+        <WelcomeCard
+          user={user}
+          progress={progress}
+          onUploadClick={() => setShowUpload(true)}
+        />
 
-        <div data-animate style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-          gap: 20,
-        }}>
-          <StatsOverview progress={progress} documentCount={documents.length} />
-        </div>
+        <StatsOverview progress={progress} documentCount={documents.length} />
 
-        <div data-animate>
-          <StudyChart progress={progress} />
-        </div>
-
-        <div data-animate>
+        <div className="grid grid-cols-1 lg:grid-cols-[1.55fr_1fr] gap-8 items-start">
           <RecentDocuments
             documents={documents}
             loading={loading}
-            onDelete={deleteDocument}
+            onDelete={handleDelete}
             onUploadClick={() => setShowUpload(true)}
           />
+          <StudyChart progress={progress} />
         </div>
       </div>
 
