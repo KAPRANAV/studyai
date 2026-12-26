@@ -5,13 +5,14 @@ import { useDocuments } from '@/hooks/useDocuments';
 import { useProgress } from '@/hooks/useProgress';
 import PageTransition from '@/components/common/PageTransition';
 import LoadingSpinner from '@/components/common/LoadingSpinner';
+import PdfViewer from '@/components/study/PdfViewer';
 import SmartNotesTab from '@/components/study/SmartNotesTab';
 import FlashcardsTab from '@/components/study/FlashcardsTab';
 import QuizTab from '@/components/study/QuizTab';
 import AiTutorTab from '@/components/study/AiTutorTab';
 import ProgressTab from '@/components/study/ProgressTab';
 import {
-  FileText, ArrowLeft, BookOpen, Layers, Brain, MessageSquare, BarChart3, AlignLeft,
+  FileText, ArrowLeft, BookOpen, Layers, Brain, MessageSquare, BarChart3,
 } from 'lucide-react';
 import { STUDY_TABS } from '@/lib/constants';
 import api from '@/lib/api';
@@ -36,8 +37,9 @@ export default function StudyRoomPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [activeTab, setActiveTab] = useState(STUDY_TABS.DOCUMENT);
-  const [pdfUrl, setPdfUrl] = useState(null);
-  const [showTextView, setShowTextView] = useState(false);
+
+  // Scoped by docId so a previous document's PDF can never flash while loading
+  const [pdfState, setPdfState] = useState({ docId: null, url: null, status: 'loading' });
 
   const [notes, setNotes] = useState(null);
   const [flashcards, setFlashcards] = useState(null);
@@ -48,11 +50,32 @@ export default function StudyRoomPage() {
   useEffect(() => {
     if (!documentId) return;
     let cancelled = false;
+    let blobUrl = null;
 
     const fetchAll = async () => {
       try {
         setLoading(true);
         setError(null);
+        setDocument(null);
+        setNotes(null);
+        setFlashcards(null);
+        setQuiz(null);
+        setChatMessages([]);
+        setPdfState({ docId: documentId, url: null, status: 'loading' });
+
+        // Kick off PDF download in parallel with document metadata & study data
+        const pdfPromise = api
+          .get(`/documents/${documentId}/file`, { responseType: 'blob' })
+          .then((res) => {
+            if (cancelled) return;
+            blobUrl = URL.createObjectURL(res.data);
+            setPdfState({ docId: documentId, url: blobUrl, status: 'ready' });
+          })
+          .catch(() => {
+            if (cancelled) return;
+            setPdfState({ docId: documentId, url: null, status: 'error' });
+          });
+
         const doc = await getDocument(documentId);
         if (cancelled) return;
 
@@ -71,6 +94,8 @@ export default function StudyRoomPage() {
         setFlashcards(flashcardsRes.status === 'fulfilled' ? flashcardsRes.value.data.flashcards || null : null);
         setChatMessages(chatRes.status === 'fulfilled' ? chatRes.value.data.messages || [] : []);
         setQuiz(quizRes.status === 'fulfilled' ? quizRes.value.data.quiz || null : null);
+
+        await pdfPromise;
       } catch {
         if (!cancelled) {
           setError('Document not found');
@@ -84,29 +109,9 @@ export default function StudyRoomPage() {
     fetchAll();
     return () => {
       cancelled = true;
-    };
-  }, [documentId, getDocument, recordSession]);
-
-  useEffect(() => {
-    if (!documentId) return;
-    let cancelled = false;
-    let blobUrl = null;
-
-    api.get(`/documents/${documentId}/file`, { responseType: 'blob' })
-      .then((res) => {
-        if (cancelled) return;
-        blobUrl = URL.createObjectURL(res.data);
-        setPdfUrl(blobUrl);
-      })
-      .catch(() => {
-        if (!cancelled) setPdfUrl(null);
-      });
-
-    return () => {
-      cancelled = true;
       if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
-  }, [documentId]);
+  }, [documentId, getDocument, recordSession]);
 
   const wordCount = useMemo(() => {
     if (!document?.content) return null;
@@ -122,50 +127,11 @@ export default function StudyRoomPage() {
   const handleQuizUpdate = useCallback((newQuiz) => setQuiz(newQuiz), []);
   const handleChatMessagesUpdate = useCallback((newMessages) => setChatMessages(newMessages), []);
 
-  const renderContent = () => {
+  const currentPdfUrl = pdfState.docId === documentId ? pdfState.url : null;
+  const currentPdfStatus = pdfState.docId === documentId ? pdfState.status : 'loading';
+
+  const renderOtherTab = () => {
     switch (activeTab) {
-      case STUDY_TABS.DOCUMENT:
-        return (
-          <div className="h-full flex flex-col">
-            {pdfUrl && (
-              <div className="px-5 py-2.5 border-b border-border bg-surface-inset flex items-center justify-end">
-                <button
-                  type="button"
-                  onClick={() => setShowTextView((prev) => !prev)}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-secondary hover:text-ink px-2.5 py-1.5 rounded-md hover:bg-surface transition-colors cursor-pointer"
-                >
-                  {showTextView ? <FileText className="w-3.5 h-3.5" /> : <AlignLeft className="w-3.5 h-3.5" />}
-                  {showTextView ? 'Show PDF' : 'Show extracted text'}
-                </button>
-              </div>
-            )}
-            <div className="flex-1 min-h-0 flex justify-center bg-surface-inset">
-              {pdfUrl && !showTextView ? (
-                <iframe
-                  src={pdfUrl}
-                  title={document?.title || 'PDF viewer'}
-                  className="w-full max-w-[960px] h-full border-none bg-[#23262d]"
-                />
-              ) : (
-                <div className="w-full max-w-[740px] mx-auto px-6 py-10 overflow-y-auto">
-                  {document?.content ? (
-                    <div className="space-y-5">
-                      {document.content.split('\n\n').map((paragraph, i) =>
-                        paragraph.trim() ? (
-                          <p key={i} className="text-[15px] leading-[1.8] text-ink-secondary">
-                            {paragraph}
-                          </p>
-                        ) : null
-                      )}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-ink-muted text-center py-16">No extracted text available.</p>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        );
       case STUDY_TABS.NOTES:
         return (
           <SmartNotesTab
@@ -285,9 +251,21 @@ export default function StudyRoomPage() {
         })}
       </nav>
 
-      {/* Active View */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
-        {renderContent()}
+      {/* Active View — Keep PdfViewer mounted to eliminate iframe reload flash on tab switch */}
+      <div className="flex-1 min-h-0 relative">
+        <div className={activeTab === STUDY_TABS.DOCUMENT ? 'h-full' : 'hidden'}>
+          <PdfViewer
+            document={document}
+            pdfUrl={currentPdfUrl}
+            pdfStatus={currentPdfStatus}
+          />
+        </div>
+
+        {activeTab !== STUDY_TABS.DOCUMENT && (
+          <div className="h-full overflow-y-auto">
+            {renderOtherTab()}
+          </div>
+        )}
       </div>
     </PageTransition>
   );

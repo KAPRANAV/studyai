@@ -23,17 +23,47 @@ const fetchDocument = async (docId, userId) => {
 
 const callGroq = async (messages, { temperature = 0.7, maxTokens = 4096 } = {}) => {
   if (!groq) {
-    const err = new Error('AI service is not configured. Please set GROQ_API_KEY.');
+    const err = new Error('AI service is not configured. Please set GROQ_API_KEY in server/.env.');
     err.statusCode = 503;
     throw err;
   }
 
-  const completion = await groq.chat.completions.create({
-    messages,
-    model: GROQ_MODEL,
-    temperature,
-    max_tokens: maxTokens,
-  });
+  let completion;
+  try {
+    completion = await groq.chat.completions.create({
+      messages,
+      model: GROQ_MODEL,
+      temperature,
+      max_tokens: maxTokens,
+    });
+  } catch (apiErr) {
+    const status = apiErr?.status;
+    const errCode = apiErr?.error?.error?.code;
+
+    if (status === 401 || status === 403 || errCode === 'invalid_api_key') {
+      const err = new Error(
+        'AI service authentication failed (invalid or expired GROQ_API_KEY). Update GROQ_API_KEY in server/.env and restart the server.'
+      );
+      err.statusCode = 503;
+      throw err;
+    }
+    if (status === 429) {
+      const err = new Error('AI rate limit reached. Please wait a moment and try again.');
+      err.statusCode = 429;
+      throw err;
+    }
+    if (status === 404 || errCode === 'model_not_found' || errCode === 'model_decommissioned') {
+      const err = new Error(
+        `Configured AI model (${GROQ_MODEL}) is unavailable. Update GROQ_MODEL in server/.env.`
+      );
+      err.statusCode = 502;
+      throw err;
+    }
+
+    const err = new Error('AI service failed to respond. Please try again.');
+    err.statusCode = 502;
+    throw err;
+  }
 
   const text = completion.choices[0]?.message?.content;
   if (!text) {
